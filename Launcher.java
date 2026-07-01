@@ -490,7 +490,7 @@ public class Launcher extends Application {
     private long lastFrameNanos = 0;
     private double frameAccumulator = 0;
     private static final double LOGIC_STEP_NANOS = 1_000_000_000.0 / 60.0; // 逻辑固定 60Hz 一步
-    private static final double SPEED_MULTIPLIER = 1.15;                   // 整体移动提速 15%
+    private static final double SPEED_MULTIPLIER = 1.3;                    // 整体移动提速 30%
 
     public static void main(String[] args) {
         launch(args);
@@ -617,7 +617,7 @@ public class Launcher extends Application {
         }
         player = new PlayerTank(px, py, selectedTankType);
         player.invincibleTimer = 300;
-        player.health = 5;
+        player.health = 3;
 
         // 生成敌人（Boss关或普通关）
         if (level % 4 == 0) {
@@ -1456,7 +1456,10 @@ public class Launcher extends Application {
         gc.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 18));
         gc.fillText("得分: " + score, 40, HEIGHT - 40);
         gc.fillText("关卡: " + level, WIDTH - 160, HEIGHT - 40);
-        gc.fillText("血量: " + player.health, 200, HEIGHT - 40);
+        gc.setFill(Color.RED);
+        StringBuilder hearts = new StringBuilder();
+        for (int i = 0; i < player.health; i++) hearts.append("♥");
+        gc.fillText(hearts.toString(), 200, HEIGHT - 40);
 
         String buffStr = "";
         if (selectedBuff == 1) buffStr = "【神佑】";
@@ -1599,7 +1602,7 @@ public class Launcher extends Application {
 
     class PlayerTank extends Tank {
         int invincibleTimer = 0;
-        int health = 5;
+        int health = 3;
 
         public PlayerTank(double x, double y, int type) {
             super(x, y, type);
@@ -1625,6 +1628,8 @@ public class Launcher extends Application {
             if (health < 0) health = 0;
             if (health == 0) {
                 gameState = STATE_GAMEOVER;
+            } else {
+                invincibleTimer = 90; // 受击后短暂金身，避免连续判定（Lidada）
             }
         }
 
