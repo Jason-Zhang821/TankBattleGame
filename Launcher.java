@@ -21,8 +21,11 @@ public class Launcher extends Application {
     // ========== 内部类：敌方坦克 ==========
     class EnemyTank extends Tank {
         protected int hp = 1;
+        protected int maxHp = 1;              // Boss血条用
+        protected double displayHp = -1;      // 血条缓降的显示值(懒初始化为hp)
+        protected double hitShakeTimer = 0;   // 受击抖动剩余帧
         private int aiState = 0;
-        private int stateTimer = 0;
+        private double stateTimer = 0;
         @SuppressWarnings("unused")
         private double escapeAngle = 0;
 
@@ -45,14 +48,14 @@ public class Launcher extends Application {
             if (!hitWallX && !hitEnemyX) {
                 x = targetNextX;
             } else if (hitWallX && !hitEnemyX) {
-                double slideY = (dy != 0) ? dy : (random.nextBoolean() ? 1.5 : -1.5);
+                double slideY = (dy != 0) ? dy : (random.nextBoolean() ? 1.5 * dt : -1.5 * dt);
                 if (!isCollidingWithWalls(x, y + slideY, size)) y += slideY;
             }
 
             if (!hitWallY && !hitEnemyY) {
                 y = targetNextY;
             } else if (hitWallY && !hitEnemyY) {
-                double slideX = (dx != 0) ? dx : (random.nextBoolean() ? 1.5 : -1.5);
+                double slideX = (dx != 0) ? dx : (random.nextBoolean() ? 1.5 * dt : -1.5 * dt);
                 if (!isCollidingWithWalls(x + slideX, y, size)) x += slideX;
             }
 
@@ -72,7 +75,7 @@ public class Launcher extends Application {
             }
 
             double distToPlayer = getDistance(x, y, player.x, player.y);
-            stateTimer--;
+            stateTimer -= dt;
             Bullet threat = null;
             for (Bullet b : bList) {
                 if (!b.isEnemyBullet && getDistance(x, y, b.x, b.y) < 150) {
@@ -89,7 +92,7 @@ public class Launcher extends Application {
                 stateTimer = random.nextInt(50) + 30;
             }
 
-            double baseMoveSpeed = (aiState == 0) ? 1.0 * SPEED_MULTIPLIER : 1.6 * SPEED_MULTIPLIER;
+            double baseMoveSpeed = (aiState == 0) ? 1.0 * SPEED_MULTIPLIER * dt : 1.6 * SPEED_MULTIPLIER * dt;
 
             if (player.type == TANK_ARTILLERY && player.isCharging) {
                 baseMoveSpeed *= 0.25;
@@ -109,7 +112,7 @@ public class Launcher extends Application {
                 move(mx, my, wList);
             }
 
-            if (!isCharging && cooldown <= 0 && distToPlayer < 500 && random.nextInt(100) < 4) {
+            if (!isCharging && cooldown <= 0 && distToPlayer < 500 && random.nextDouble() < 0.04 * dt) {
                 enemyFire(bList, player);
             }
         }
@@ -149,13 +152,14 @@ public class Launcher extends Application {
             this.color = Color.PINK;
             this.size = 50;
             this.hp = 5;
+            this.maxHp = 5;
         }
 
         @Override
         public void updateAI(PlayerTank player, ArrayList<Bullet> bList, ArrayList<Wall> wList) {
             if (player == null) return;
 
-            double baseMoveSpeed = 1.2;
+            double baseMoveSpeed = 1.2 * dt;
             double mx = (player.x > x) ? baseMoveSpeed : -baseMoveSpeed;
             double my = (player.y > y) ? baseMoveSpeed : -baseMoveSpeed;
             if (getDistance(x + mx, y + my, player.x, player.y) > 45) {
@@ -185,20 +189,21 @@ public class Launcher extends Application {
     // ========== Boss：橙色 ==========
     class OrangeBoss extends EnemyTank {
         boolean hasShield = true;
-        int shieldCooldown = 720;
-        int flameCooldown = 0;
-        int flameWarningTimer = 0;
+        double shieldCooldown = 720;
+        double flameCooldown = 0;
+        double flameWarningTimer = 0;
         boolean flameActive = false;
-        int flameDuration = 0;
+        double flameDuration = 0;
         double flameLength = 270;
         double flameWidth;
-        int flameDamageTimer = 0;
+        double flameDamageTimer = 0;
 
         public OrangeBoss(double x, double y) {
             super(x, y, TANK_NORMAL);
             this.color = Color.ORANGE;
             this.size = 50;
             this.hp = 5;
+            this.maxHp = 5;
             this.flameWidth = this.size;
             hasShield = true;
             shieldCooldown = 720;
@@ -209,7 +214,7 @@ public class Launcher extends Application {
             super.update();
 
             if (!hasShield) {
-                shieldCooldown--;
+                shieldCooldown -= dt;
                 if (shieldCooldown <= 0) {
                     hasShield = true;
                     shieldCooldown = 720;
@@ -217,19 +222,21 @@ public class Launcher extends Application {
             }
 
             if (flameCooldown > 0) {
-                flameCooldown--;
+                flameCooldown -= dt;
+                if (flameCooldown < 0) flameCooldown = 0;
             }
 
             if (flameWarningTimer > 0) {
-                flameWarningTimer--;
-                if (flameWarningTimer == 0) {
+                flameWarningTimer -= dt;
+                if (flameWarningTimer <= 0) {
+                    flameWarningTimer = 0;
                     flameActive = true;
                     flameDuration = 120;
                 }
             }
 
             if (flameActive) {
-                flameDuration--;
+                flameDuration -= dt;
                 if (flameDuration <= 0) {
                     flameActive = false;
                     flameCooldown = 180;
@@ -237,7 +244,7 @@ public class Launcher extends Application {
             }
 
             if (flameActive && player != null && isPointInFlameRect(player.x, player.y)) {
-                flameDamageTimer++;
+                flameDamageTimer += dt;
                 if (flameDamageTimer >= 30) {
                     flameDamageTimer = 0;
                     if (player.invincibleTimer <= 0) {
@@ -331,9 +338,9 @@ public class Launcher extends Application {
 
     // ========== Boss：红色（传送 + 散射） ==========
     class BossTank extends EnemyTank {
-        int scatterTimer = 180;
-        int teleportCooldown = 240;
-        int teleportTimer = 0;
+        double scatterTimer = 180;
+        double teleportCooldown = 240;
+        double teleportTimer = 0;
         boolean isTeleporting = false;
         double tpTargetX, tpTargetY;
 
@@ -342,12 +349,13 @@ public class Launcher extends Application {
             this.color = Color.RED;
             this.size = 50;
             this.hp = 5;
+            this.maxHp = 5;
         }
 
         @Override
         public void update() {
             if (isTeleporting) {
-                teleportTimer--;
+                teleportTimer -= dt;
                 if (teleportTimer <= 0) {
                     this.x = tpTargetX;
                     this.y = tpTargetY;
@@ -358,13 +366,13 @@ public class Launcher extends Application {
             }
 
             super.update();
-            scatterTimer--;
+            scatterTimer -= dt;
             if (scatterTimer <= 0) {
                 fireScatterBullets();
                 scatterTimer = 180;
             }
 
-            teleportCooldown--;
+            teleportCooldown -= dt;
             if (teleportCooldown <= 0) {
                 startTeleport();
             }
@@ -416,9 +424,9 @@ public class Launcher extends Application {
     private int selectedTankType = TANK_NORMAL;
     private int score = 0;
     private int level = 1;
-    private int showLevelTimer = 0;
+    private double showLevelTimer = 0;
     private boolean isCountingDown = false;
-    private int countdownTimer = 0;
+    private double countdownTimer = 0;
     private int gameState = STATE_MENU;
 
     private PlayerTank player;
@@ -435,7 +443,7 @@ public class Launcher extends Application {
     class SafeZone {
         double x, y, width, height;
         boolean active = false;
-        int remaining = 0;
+        double remaining = 0;
         public SafeZone(double x, double y, double w, double h) {
             this.x = x; this.y = y; this.width = w; this.height = h;
         }
@@ -445,7 +453,7 @@ public class Launcher extends Application {
     }
     private SafeZone safeZone = null;
     private int safeZoneState = 0;          // 0=冷却, 1=激活
-    private int safeZoneTimer = 0;
+    private double safeZoneTimer = 0;
     private static final int SAFE_ZONE_SIZE = 150;
     private static final int SAFE_ZONE_DURATION = 900;   // 15秒
     private static final int SAFE_ZONE_COOLDOWN = 900;   // 15秒
@@ -456,17 +464,17 @@ public class Launcher extends Application {
 
     private boolean warningActive = false;
     private double warningX, warningY;
-    private int warningTimer = 0;
+    private double warningTimer = 0;
     private boolean strikeActive = false;
-    private int strikeTimer = 0;
+    private double strikeTimer = 0;
     private static final int WARNING_DURATION = 90;
     private static final int STRIKE_DURATION = 30;
-    private int airstrikeCooldown = 0;
+    private double airstrikeCooldown = 0;
 
     // 玩家火炮打击
     class PlayerArtilleryStrike {
         double targetX, targetY;
-        int remainingFrames;
+        double remainingFrames;
         double strikeRadius;
         public PlayerArtilleryStrike(double tx, double ty, int frames, double radius) {
             this.targetX = tx; this.targetY = ty;
@@ -486,13 +494,14 @@ public class Launcher extends Application {
     private long lastShieldSpawnTime = 0;
     private Canvas canvas;
 
-    // ---------- 帧率无关的固定步长循环（来自 Lidada 分支：不随帧率变化的游戏速度） ----------
+    // ---------- 帧率无关的变步长循环：逐帧 delta，速度不随帧率变化，且支持高刷(165fps) ----------
     private long lastFrameNanos = 0;
-    private double frameAccumulator = 0;
-    private static final double LOGIC_STEP_NANOS = 1_000_000_000.0 / 60.0; // 逻辑固定 60Hz 一步
+    private double dt = 1.0;                                               // 帧增量，1.0 = 一个 60Hz 步
     private static final double SPEED_MULTIPLIER = 1.3;                    // 整体移动提速 30%
 
     public static void main(String[] args) {
+        // 解除 JavaFX 默认 60fps 上限，让 AnimationTimer 按高刷新率(如165Hz)推进
+        System.setProperty("javafx.animation.pulse", "165");
         launch(args);
     }
 
@@ -537,20 +546,14 @@ public class Launcher extends Application {
         AnimationTimer gameLoop = new AnimationTimer() {
             @Override
             public void handle(long now) {
-                // 固定步长：无论显示器刷新率多少，逻辑都按 60Hz 推进，
-                // 游戏速度不再随帧率变化。render 仍按刷新率绘制，保证画面流畅。
+                // 变步长：dt = 距上帧的时间(以 60Hz 步为单位)。逻辑每帧推进 dt，
+                // 移动/计时/概率都乘 dt，因此速度不随帧率变化；高刷(165fps)下动作更平滑。
                 if (lastFrameNanos == 0) lastFrameNanos = now;
-                frameAccumulator += (now - lastFrameNanos);
+                dt = (now - lastFrameNanos) / 1_000_000_000.0 * 60.0;
                 lastFrameNanos = now;
-                // 防止卡顿后一次性补帧过多（spiral of death）
-                if (frameAccumulator > LOGIC_STEP_NANOS * 5) {
-                    frameAccumulator = LOGIC_STEP_NANOS * 5;
-                }
-                while (frameAccumulator >= LOGIC_STEP_NANOS) {
-                    if (gameState == STATE_PLAYING) {
-                        updateGame();
-                    }
-                    frameAccumulator -= LOGIC_STEP_NANOS;
+                if (dt > 3.0) dt = 3.0;   // 防卡顿/切后台后一次性大跳
+                if (gameState == STATE_PLAYING) {
+                    updateGame();
                 }
                 render(gc);
             }
@@ -827,19 +830,19 @@ public class Launcher extends Application {
 
     // ---------- 游戏更新 ----------
     private void updateGame() {
-        if (showLevelTimer > 0) showLevelTimer--;
+        if (showLevelTimer > 0) showLevelTimer -= dt;
 
         if (isCountingDown) {
-            countdownTimer--;
+            countdownTimer -= dt;
             if (countdownTimer <= 0) isCountingDown = false;
             return;
         }
 
-        if (airstrikeCooldown > 0) airstrikeCooldown--;
+        if (airstrikeCooldown > 0) airstrikeCooldown -= dt;
 
         // 空袭预警/打击
         if (warningActive) {
-            warningTimer--;
+            warningTimer -= dt;
             if (warningTimer <= 0) {
                 warningActive = false;
                 strikeActive = true;
@@ -847,7 +850,7 @@ public class Launcher extends Application {
             }
         }
         if (strikeActive) {
-            strikeTimer--;
+            strikeTimer -= dt;
             if (strikeTimer <= 0) {
                 executeAirstrike(warningX, warningY, airstrikeRadius);
                 strikeActive = false;
@@ -859,7 +862,7 @@ public class Launcher extends Application {
         Iterator<PlayerArtilleryStrike> strikeIter = playerStrikes.iterator();
         while (strikeIter.hasNext()) {
             PlayerArtilleryStrike strike = strikeIter.next();
-            strike.remainingFrames--;
+            strike.remainingFrames -= dt;
             if (strike.remainingFrames <= 0) {
                 explosions.add(new ExplosionEffect(strike.targetX, strike.targetY));
                 triggerDynamicExplosionDamage(strike.targetX, strike.targetY, strike.strikeRadius);
@@ -869,10 +872,10 @@ public class Launcher extends Application {
 
         // 玩家移动
         double dx = 0, dy = 0;
-        if (keys[87]) dy -= 3 * SPEED_MULTIPLIER;
-        if (keys[83]) dy += 3 * SPEED_MULTIPLIER;
-        if (keys[65]) dx -= 3 * SPEED_MULTIPLIER;
-        if (keys[68]) dx += 3 * SPEED_MULTIPLIER;
+        if (keys[87]) dy -= 3 * SPEED_MULTIPLIER * dt;
+        if (keys[83]) dy += 3 * SPEED_MULTIPLIER * dt;
+        if (keys[65]) dx -= 3 * SPEED_MULTIPLIER * dt;
+        if (keys[68]) dx += 3 * SPEED_MULTIPLIER * dt;
         if (dx != 0 || dy != 0) {
             player.move(dx, dy, walls);
         }
@@ -882,7 +885,7 @@ public class Launcher extends Application {
         // 护盾生成
         long nowTime = System.currentTimeMillis();
         if (nowTime - lastShieldSpawnTime > 10000 && shields.size() < 2) {
-            if (random.nextInt(100) < 3) {
+            if (random.nextDouble() < 0.03 * dt) {
                 int sx = random.nextInt(WIDTH - 100) + 50;
                 int sy = random.nextInt(HEIGHT - 150) + 50;
                 if (!isCollidingWithWalls(sx, sy, 20)) {
@@ -904,7 +907,7 @@ public class Launcher extends Application {
         // ---------- 神佑之地更新 ----------
         if (selectedBuff == 1) {
             if (safeZoneState == 0) {
-                safeZoneTimer--;
+                safeZoneTimer -= dt;
                 if (safeZoneTimer <= 0) {
                     int sz = SAFE_ZONE_SIZE;
                     int sx = random.nextInt(WIDTH - sz);
@@ -916,7 +919,7 @@ public class Launcher extends Application {
                     safeZoneTimer = SAFE_ZONE_DURATION;
                 }
             } else {
-                safeZone.remaining--;
+                safeZone.remaining -= dt;
                 if (safeZone.remaining <= 0) {
                     safeZone.active = false;
                     safeZoneState = 0;
@@ -969,6 +972,7 @@ public class Launcher extends Application {
                     }
                     if (getDistance(b.x, b.y, enemy.x, enemy.y) < 20) {
                         hitEnemy = true;
+                        enemy.hitShakeTimer = 12;   // Boss血条受击抖动
                         if (enemy instanceof OrangeBoss && ((OrangeBoss) enemy).hasShield) {
                             ((OrangeBoss) enemy).hasShield = false;
                             ((OrangeBoss) enemy).shieldCooldown = 720;
@@ -1004,7 +1008,7 @@ public class Launcher extends Application {
         }
 
         // 关卡结束条件：场上无敌人和后备队列无Boss
-        if (enemies.isEmpty() && bossQueue.isEmpty() && showLevelTimer == 0) {
+        if (enemies.isEmpty() && bossQueue.isEmpty() && showLevelTimer <= 0) {
             level++;
             startNewLevel(false);
         }
@@ -1028,6 +1032,7 @@ public class Launcher extends Application {
             EnemyTank enemy = eIter.next();
             if (enemy instanceof BossTank && ((BossTank) enemy).isTeleporting) continue;
             if (getDistance(ex, ey, enemy.x, enemy.y) < radius) {
+                enemy.hitShakeTimer = 12;   // Boss血条受击抖动
                 if (enemy instanceof OrangeBoss && ((OrangeBoss) enemy).hasShield) {
                     ((OrangeBoss) enemy).hasShield = false;
                     ((OrangeBoss) enemy).shieldCooldown = 720;
@@ -1055,6 +1060,7 @@ public class Launcher extends Application {
             EnemyTank enemy = it.next();
             if (enemy instanceof BossTank && ((BossTank) enemy).isTeleporting) continue;
             if (getDistance(cx, cy, enemy.x, enemy.y) < radius) {
+                enemy.hitShakeTimer = 12;   // Boss血条受击抖动
                 if (enemy instanceof OrangeBoss && ((OrangeBoss) enemy).hasShield) {
                     ((OrangeBoss) enemy).hasShield = false;
                     ((OrangeBoss) enemy).shieldCooldown = 720;
@@ -1497,8 +1503,8 @@ public class Launcher extends Application {
             gc.save();
             gc.setTextBaseline(VPos.CENTER);
             if (countdownTimer > 30) {
-                int secondsLeft = (countdownTimer - 31) / 60 + 1;
-                int frameInSecond = (countdownTimer - 31) % 60;
+                int secondsLeft = (int)((countdownTimer - 31) / 60) + 1;
+                int frameInSecond = (int)((countdownTimer - 31) % 60);
                 double scale = 1.0 + (frameInSecond / 60.0) * 0.6;
                 gc.setFont(Font.font("Impact", FontWeight.BOLD, 90 * scale));
                 gc.setFill(Color.BLACK);
@@ -1512,6 +1518,68 @@ public class Launcher extends Application {
                 gc.fillText("READY? GO!!", WIDTH / 2.0 - 220, HEIGHT / 2.0 - 30);
             }
             gc.restore();
+        }
+
+        // Boss 顶部血条（横向排列、缓降 + 受击抖动）
+        drawBossBars(gc);
+    }
+
+    // ---------- Boss 顶部横向血条 ----------
+    private void drawBossBars(GraphicsContext gc) {
+        ArrayList<EnemyTank> bosses = new ArrayList<>();
+        for (EnemyTank e : enemies) {
+            if (e instanceof BossTank || e instanceof PinkBoss || e instanceof OrangeBoss) {
+                bosses.add(e);
+            }
+        }
+        int n = bosses.size();
+        if (n == 0) return;
+
+        double margin = 40, gap = 15, top = 18, barH = 22;
+        double barW = (WIDTH - margin * 2 - gap * (n - 1)) / n;   // 长度随 Boss 数量自适应
+        gc.setTextBaseline(VPos.TOP);
+
+        for (int i = 0; i < n; i++) {
+            EnemyTank b = bosses.get(i);
+            if (b.displayHp < 0) b.displayHp = b.hp;
+            // 缓降：显示值平滑追向真实血量
+            b.displayHp += (b.hp - b.displayHp) * Math.min(1.0, 0.15 * dt);
+            if (Math.abs(b.displayHp - b.hp) < 0.01) b.displayHp = b.hp;
+
+            // 受击抖动偏移
+            double sx = 0, sy = 0;
+            if (b.hitShakeTimer > 0) {
+                double mag = 4;
+                sx = (random.nextDouble() * 2 - 1) * mag;
+                sy = (random.nextDouble() * 2 - 1) * mag;
+                b.hitShakeTimer -= dt;
+            }
+
+            double x = margin + i * (barW + gap) + sx;
+            double y = top + sy;
+            double maxHp = Math.max(1, b.maxHp);
+            double hpRatio = Math.max(0, b.hp) / maxHp;
+            double ghostRatio = Math.max(0, b.displayHp) / maxHp;
+
+            // 底框
+            gc.setFill(Color.rgb(0, 0, 0, 0.55));
+            gc.fillRoundRect(x - 3, y - 3, barW + 6, barH + 6, 8, 8);
+            gc.setFill(Color.rgb(50, 50, 50));
+            gc.fillRect(x, y, barW, barH);
+            // 白色残影（缓降）
+            gc.setFill(Color.rgb(255, 255, 255, 0.55));
+            gc.fillRect(x, y, barW * ghostRatio, barH);
+            // 实血（Boss 颜色）
+            gc.setFill(b.color);
+            gc.fillRect(x, y, barW * hpRatio, barH);
+            // 边框
+            gc.setStroke(Color.WHITE);
+            gc.setLineWidth(2);
+            gc.strokeRect(x, y, barW, barH);
+            // HP 文本
+            gc.setFill(Color.WHITE);
+            gc.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 12));
+            gc.fillText((int) Math.ceil(Math.max(0, b.hp)) + "/" + (int) maxHp, x + 5, y + 5);
         }
     }
 
@@ -1550,12 +1618,12 @@ public class Launcher extends Application {
         Color color;
         int size = 34;
 
-        int cooldown = 0;
+        double cooldown = 0;
         int burstCount = 0;
-        int burstCoolDown = 0;
+        double burstCoolDown = 0;
 
         boolean isCharging = false;
-        int chargeTimer = 0;
+        double chargeTimer = 0;
         double chargeTargetX, chargeTargetY;
 
         public Tank(double x, double y, int type) {
@@ -1568,10 +1636,10 @@ public class Launcher extends Application {
         }
 
         public void update() {
-            if (cooldown > 0) cooldown--;
-            if (burstCoolDown > 0) burstCoolDown--;
+            if (cooldown > 0) cooldown -= dt;
+            if (burstCoolDown > 0) burstCoolDown -= dt;
             if (isCharging) {
-                chargeTimer--;
+                chargeTimer -= dt;
                 if (chargeTimer <= 0) {
                     isCharging = false;
                     fireArtilleryBullet();
@@ -1601,7 +1669,7 @@ public class Launcher extends Application {
     }
 
     class PlayerTank extends Tank {
-        int invincibleTimer = 0;
+        double invincibleTimer = 0;
         int health = 3;
 
         public PlayerTank(double x, double y, int type) {
@@ -1612,7 +1680,7 @@ public class Launcher extends Application {
         public void update() {
             super.update();
             if (invincibleTimer > 0) {
-                invincibleTimer--;
+                invincibleTimer -= dt;
             }
             if (health <= 0) {
                 gameState = STATE_GAMEOVER;
@@ -1694,7 +1762,7 @@ public class Launcher extends Application {
         boolean isEnemyBullet = false;
         Color color = Color.RED;
         int radius = 5;
-        int life = 300;
+        double life = 300;
         boolean isActive = true;
         int speed;
         boolean isHarmful;
@@ -1720,9 +1788,9 @@ public class Launcher extends Application {
                 actualVy *= 0.25;
             }
 
-            x += actualVx;
-            y += actualVy;
-            life--;
+            x += actualVx * dt;
+            y += actualVy * dt;
+            life -= dt;
             if (life <= 0) isActive = false;
             for (Wall w : walls) {
                 if (w.intersects(x - radius, y - radius, radius * 2, radius * 2)) {
@@ -1767,7 +1835,7 @@ public class Launcher extends Application {
 
     class ExplosionEffect {
         double x, y;
-        int timer = 90;
+        double timer = 90;
         boolean active = true;
 
         public ExplosionEffect(double x, double y) {
@@ -1776,7 +1844,7 @@ public class Launcher extends Application {
         }
 
         public void update() {
-            timer--;
+            timer -= dt;
             if (timer <= 0) active = false;
         }
     }
