@@ -6,6 +6,7 @@ import javafx.scene.Scene;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.input.KeyCode;
+import javafx.scene.input.MouseButton;
 import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
@@ -17,24 +18,25 @@ import java.util.Random;
 
 public class Launcher extends Application {
 
-    // EnemyTank 内部类
+    // ========== 内部类：敌方坦克 ==========
     class EnemyTank extends Tank {
+        protected int hp = 1;
         private int aiState = 0;
-        private double stateTimer = 0;
+        private int stateTimer = 0;
         @SuppressWarnings("unused")
         private double escapeAngle = 0;
 
-        public EnemyTank(double x, double y, int type, Color c) {
+        public EnemyTank(double x, double y, int type) {
             super(x, y, type);
-            this.color = c;
+            this.color = Color.GREEN;
         }
 
-        public void move(double dx, double dy, ArrayList<Wall> walls, double delta) {
+        @Override
+        public void move(double dx, double dy, ArrayList<Wall> walls) {
             if (isCharging) return;
             double targetNextX = x + dx;
             double targetNextY = y + dy;
 
-            // 防卡滑动检测：如果X或Y方向单向被阻挡，允许顺着墙面滑动通过
             boolean hitWallX = isCollidingWithWalls(targetNextX, y, size);
             boolean hitWallY = isCollidingWithWalls(x, targetNextY, size);
             boolean hitEnemyX = isCollidingWithOtherEnemies(this, targetNextX, y);
@@ -43,14 +45,14 @@ public class Launcher extends Application {
             if (!hitWallX && !hitEnemyX) {
                 x = targetNextX;
             } else if (hitWallX && !hitEnemyX) {
-                double slideY = (dy != 0) ? dy : (random.nextBoolean() ? 1.5 * delta : -1.5 * delta);
+                double slideY = (dy != 0) ? dy : (random.nextBoolean() ? 1.5 : -1.5);
                 if (!isCollidingWithWalls(x, y + slideY, size)) y += slideY;
             }
 
             if (!hitWallY && !hitEnemyY) {
                 y = targetNextY;
             } else if (hitWallY && !hitEnemyY) {
-                double slideX = (dx != 0) ? dx : (random.nextBoolean() ? 1.5 * delta : -1.5 * delta);
+                double slideX = (dx != 0) ? dx : (random.nextBoolean() ? 1.5 : -1.5);
                 if (!isCollidingWithWalls(x + slideX, y, size)) x += slideX;
             }
 
@@ -63,15 +65,14 @@ public class Launcher extends Application {
             }
         }
 
-        public void updateAI(PlayerTank player, ArrayList<Bullet> bList, ArrayList<Wall> wList, double delta) {
+        public void updateAI(PlayerTank player, ArrayList<Bullet> bList, ArrayList<Wall> wList) {
             if (player == null) return;
-            // 如果是Boss且正在传送引导中，暂停AI常规寻路与射击
             if (this instanceof BossTank && ((BossTank) this).isTeleporting) {
                 return;
             }
 
             double distToPlayer = getDistance(x, y, player.x, player.y);
-            stateTimer -= delta;
+            stateTimer--;
             Bullet threat = null;
             for (Bullet b : bList) {
                 if (!b.isEnemyBullet && getDistance(x, y, b.x, b.y) < 150) {
@@ -88,7 +89,7 @@ public class Launcher extends Application {
                 stateTimer = random.nextInt(50) + 30;
             }
 
-            double baseMoveSpeed = (aiState == 0) ? 1.0 * SPEED_MULTIPLIER * delta : 1.6 * SPEED_MULTIPLIER * delta;
+            double baseMoveSpeed = (aiState == 0) ? 1.0 * SPEED_MULTIPLIER : 1.6 * SPEED_MULTIPLIER;
 
             if (player.type == TANK_ARTILLERY && player.isCharging) {
                 baseMoveSpeed *= 0.25;
@@ -105,10 +106,10 @@ public class Launcher extends Application {
             }
 
             if (getDistance(x + mx, y + my, player.x, player.y) > 45) {
-                move(mx, my, wList, delta);
+                move(mx, my, wList);
             }
 
-            if (!isCharging && cooldown <= 0 && distToPlayer < 500 && random.nextDouble() < 0.04 * delta) {
+            if (!isCharging && cooldown <= 0 && distToPlayer < 500 && random.nextInt(100) < 4) {
                 enemyFire(bList, player);
             }
         }
@@ -116,7 +117,7 @@ public class Launcher extends Application {
         private void enemyFire(ArrayList<Bullet> bList, PlayerTank p) {
             double enemyAngle = Math.atan2(p.y - y, p.x - x);
             if (type == TANK_NORMAL) {
-                Bullet b = new Bullet(x, y, enemyAngle, true, TANK_NORMAL, true, (int)(6 * SPEED_MULTIPLIER));
+                Bullet b = new Bullet(x, y, enemyAngle, true, TANK_NORMAL, true, 6);
                 b.isEnemyBullet = true;
                 b.color = this.color;
                 bList.add(b);
@@ -124,7 +125,7 @@ public class Launcher extends Application {
             } else if (type == TANK_SHOTGUN) {
                 double sAngle = enemyAngle - 0.3;
                 for (int i = 0; i < 5; i++) {
-                    Bullet b = new Bullet(x, y, sAngle + (i * 0.15), false, TANK_SHOTGUN, true, (int)(6 * SPEED_MULTIPLIER));
+                    Bullet b = new Bullet(x, y, sAngle + (i * 0.15), false, TANK_SHOTGUN, true, 6);
                     b.isEnemyBullet = true;
                     b.color = this.color;
                     b.life = 25;
@@ -141,52 +142,235 @@ public class Launcher extends Application {
         }
     }
 
-    // Boss 机理
-    class BossTank extends EnemyTank {
-        int hp = 5;
-        double scatterTimer = 180;
+    // ========== Boss：粉色 ==========
+    class PinkBoss extends EnemyTank {
+        public PinkBoss(double x, double y) {
+            super(x, y, TANK_NORMAL);
+            this.color = Color.PINK;
+            this.size = 50;
+            this.hp = 5;
+        }
 
-        // Boss传送所需核心属性
-        double teleportCooldown = 240; // 4秒触发一次 (4 * 60 = 240帧)
-        double teleportTimer = 0;      // 2秒传送引导倒计时 (2 * 60 = 120帧)
+        @Override
+        public void updateAI(PlayerTank player, ArrayList<Bullet> bList, ArrayList<Wall> wList) {
+            if (player == null) return;
+
+            double baseMoveSpeed = 1.2;
+            double mx = (player.x > x) ? baseMoveSpeed : -baseMoveSpeed;
+            double my = (player.y > y) ? baseMoveSpeed : -baseMoveSpeed;
+            if (getDistance(x + mx, y + my, player.x, player.y) > 45) {
+                move(mx, my, wList);
+            }
+            angle = Math.atan2(player.y - y, player.x - x);
+
+            if (cooldown <= 0) {
+                double[] baseAngles = {0, Math.PI/4, Math.PI/2, 3*Math.PI/4,
+                        Math.PI, 5*Math.PI/4, 3*Math.PI/2, 7*Math.PI/4};
+                for (double base : baseAngles) {
+                    for (int i = 0; i < 5; i++) {
+                        double offset = (i - 2) * 0.05;
+                        double angle = base + offset;
+                        Bullet b = new Bullet(x, y, angle, false, TANK_NORMAL, true, 3);
+                        b.isEnemyBullet = true;
+                        b.color = Color.PINK;
+                        b.life = 180;
+                        bList.add(b);
+                    }
+                }
+                cooldown = 180;
+            }
+        }
+    }
+
+    // ========== Boss：橙色 ==========
+    class OrangeBoss extends EnemyTank {
+        boolean hasShield = true;
+        int shieldCooldown = 720;
+        int flameCooldown = 0;
+        int flameWarningTimer = 0;
+        boolean flameActive = false;
+        int flameDuration = 0;
+        double flameLength = 270;
+        double flameWidth;
+        int flameDamageTimer = 0;
+
+        public OrangeBoss(double x, double y) {
+            super(x, y, TANK_NORMAL);
+            this.color = Color.ORANGE;
+            this.size = 50;
+            this.hp = 5;
+            this.flameWidth = this.size;
+            hasShield = true;
+            shieldCooldown = 720;
+        }
+
+        @Override
+        public void update() {
+            super.update();
+
+            if (!hasShield) {
+                shieldCooldown--;
+                if (shieldCooldown <= 0) {
+                    hasShield = true;
+                    shieldCooldown = 720;
+                }
+            }
+
+            if (flameCooldown > 0) {
+                flameCooldown--;
+            }
+
+            if (flameWarningTimer > 0) {
+                flameWarningTimer--;
+                if (flameWarningTimer == 0) {
+                    flameActive = true;
+                    flameDuration = 120;
+                }
+            }
+
+            if (flameActive) {
+                flameDuration--;
+                if (flameDuration <= 0) {
+                    flameActive = false;
+                    flameCooldown = 180;
+                }
+            }
+
+            if (flameActive && player != null && isPointInFlameRect(player.x, player.y)) {
+                flameDamageTimer++;
+                if (flameDamageTimer >= 30) {
+                    flameDamageTimer = 0;
+                    if (player.invincibleTimer <= 0) {
+                        player.takeDamage(1);
+                    }
+                }
+            } else {
+                flameDamageTimer = 0;
+            }
+
+            if (flameCooldown == 0 && flameWarningTimer == 0 && !flameActive) {
+                flameWarningTimer = 90;
+            }
+        }
+
+        private boolean isPointInFlameRect(double px, double py) {
+            double dx = px - x;
+            double dy = py - y;
+            double cos = Math.cos(-angle);
+            double sin = Math.sin(-angle);
+            double localX = dx * cos - dy * sin;
+            double localY = dx * sin + dy * cos;
+            return (localX >= 0 && localX <= flameLength &&
+                    Math.abs(localY) <= flameWidth / 2);
+        }
+
+        public double[][] getFlameCorners() {
+            double halfLen = flameLength / 2;
+            double halfWid = flameWidth / 2;
+            double cos = Math.cos(angle);
+            double sin = Math.sin(angle);
+            double cx = x + cos * halfLen;
+            double cy = y + sin * halfLen;
+            double[][] corners = new double[4][2];
+            double[][] offsets = {
+                    {-halfLen, -halfWid}, { halfLen, -halfWid},
+                    { halfLen,  halfWid}, {-halfLen,  halfWid}
+            };
+            for (int i = 0; i < 4; i++) {
+                double offX = offsets[i][0];
+                double offY = offsets[i][1];
+                corners[i][0] = cx + offX * cos - offY * sin;
+                corners[i][1] = cy + offX * sin + offY * cos;
+            }
+            return corners;
+        }
+
+        public void draw(GraphicsContext gc) {
+            if (hasShield) {
+                gc.setStroke(Color.CYAN);
+                gc.setLineWidth(3);
+                gc.strokeOval(x - 35, y - 35, 70, 70);
+                gc.setStroke(Color.rgb(0, 255, 255, 0.3));
+                gc.setLineWidth(1);
+                gc.strokeOval(x - 40, y - 40, 80, 80);
+            }
+
+            if (flameWarningTimer > 0) {
+                gc.setStroke(Color.RED);
+                gc.setLineWidth(2);
+                gc.setLineDashes(6);
+                double[][] corners = getFlameCorners();
+                double[] xs = new double[5];
+                double[] ys = new double[5];
+                for (int i = 0; i < 4; i++) {
+                    xs[i] = corners[i][0];
+                    ys[i] = corners[i][1];
+                }
+                xs[4] = xs[0];
+                ys[4] = ys[0];
+                gc.strokePolygon(xs, ys, 5);
+                gc.setLineDashes(null);
+            }
+
+            if (flameActive) {
+                gc.setFill(Color.rgb(255, 165, 0, 0.5));
+                double[][] corners = getFlameCorners();
+                double[] xs = new double[4];
+                double[] ys = new double[4];
+                for (int i = 0; i < 4; i++) {
+                    xs[i] = corners[i][0];
+                    ys[i] = corners[i][1];
+                }
+                gc.fillPolygon(xs, ys, 4);
+                gc.setStroke(Color.rgb(255, 100, 0, 0.8));
+                gc.setLineWidth(2);
+                gc.strokePolygon(xs, ys, 4);
+            }
+        }
+    }
+
+    // ========== Boss：红色（传送 + 散射） ==========
+    class BossTank extends EnemyTank {
+        int scatterTimer = 180;
+        int teleportCooldown = 240;
+        int teleportTimer = 0;
         boolean isTeleporting = false;
         double tpTargetX, tpTargetY;
 
         public BossTank(double x, double y) {
-            super(x, y, TANK_NORMAL, Color.RED);
+            super(x, y, TANK_NORMAL);
+            this.color = Color.RED;
             this.size = 50;
+            this.hp = 5;
         }
 
         @Override
-        public void update(double delta) {
+        public void update() {
             if (isTeleporting) {
-                teleportTimer -= delta;
+                teleportTimer--;
                 if (teleportTimer <= 0) {
-                    // 引导结束，瞬间转移，彻底现身
                     this.x = tpTargetX;
                     this.y = tpTargetY;
                     this.isTeleporting = false;
                     this.teleportCooldown = 240;
                 }
-                return; // 传送期间处于虚无状态
+                return;
             }
 
-            super.update(delta);
-            scatterTimer -= delta;
+            super.update();
+            scatterTimer--;
             if (scatterTimer <= 0) {
                 fireScatterBullets();
                 scatterTimer = 180;
             }
 
-            // 处理传送CD计数
-            teleportCooldown -= delta;
+            teleportCooldown--;
             if (teleportCooldown <= 0) {
                 startTeleport();
             }
         }
 
         private void startTeleport() {
-            // 随机寻找不会卡在墙体里的安全落点
             int attempts = 0;
             double rx = this.x, ry = this.y;
             while (attempts < 50) {
@@ -200,13 +384,13 @@ public class Launcher extends Application {
             this.tpTargetX = rx;
             this.tpTargetY = ry;
             this.isTeleporting = true;
-            this.teleportTimer = 120.0; // 2秒引导时间
+            this.teleportTimer = 120;
         }
 
         private void fireScatterBullets() {
             for (int i = 0; i < 8; i++) {
                 double angle = i * (Math.PI / 4);
-                Bullet b = new Bullet(x, y, angle, true, TANK_SHOTGUN, true, (int)(3 * SPEED_MULTIPLIER));
+                Bullet b = new Bullet(x, y, angle, true, TANK_SHOTGUN, true, 3);
                 b.isEnemyBullet = true;
                 b.life = 180;
                 Launcher.this.bullets.add(b);
@@ -214,34 +398,28 @@ public class Launcher extends Application {
         }
     }
 
-    // 游戏状态
+    // ========== 游戏状态常量 ==========
     private static final int STATE_MENU = 0;
     private static final int STATE_PLAYING = 1;
     private static final int STATE_GAMEOVER = 2;
     private static final int STATE_HELP = 3;
-    private int gameState = STATE_MENU;
-
-    private static final double SPEED_MULTIPLIER = 1.15; // 整体提速 15%
+    private static final int STATE_SELECT = 4;
 
     // 坦克类型
     private static final int TANK_NORMAL = 0;
     private static final int TANK_SHOTGUN = 1;
     private static final int TANK_ARTILLERY = 2;
 
-    // 窗口尺寸
     public static final int WIDTH = 1000;
     public static final int HEIGHT = 700;
 
-    // 游戏核心变量
     private int selectedTankType = TANK_NORMAL;
     private int score = 0;
     private int level = 1;
-    private int playerLives = 3;
-    private double showLevelTimer = 0;
-
-    // 开局倒计时变量
+    private int showLevelTimer = 0;
     private boolean isCountingDown = false;
-    private double countdownTimer = 0;
+    private int countdownTimer = 0;
+    private int gameState = STATE_MENU;
 
     private PlayerTank player;
     private ArrayList<EnemyTank> enemies = new ArrayList<>();
@@ -250,37 +428,69 @@ public class Launcher extends Application {
     private ArrayList<ShieldItem> shields = new ArrayList<>();
     private ArrayList<ExplosionEffect> explosions = new ArrayList<>();
 
-    // 玩家火炮落弹任务队列
+    // ---------- Buff 系统 ----------
+    private int selectedBuff = 0;   // 0=无, 1=神佑, 2=工业革命, 3=制空权
+
+    // ---------- 神佑之地 ----------
+    class SafeZone {
+        double x, y, width, height;
+        boolean active = false;
+        int remaining = 0;
+        public SafeZone(double x, double y, double w, double h) {
+            this.x = x; this.y = y; this.width = w; this.height = h;
+        }
+        public boolean contains(double px, double py) {
+            return px >= x && px <= x + width && py >= y && py <= y + height;
+        }
+    }
+    private SafeZone safeZone = null;
+    private int safeZoneState = 0;          // 0=冷却, 1=激活
+    private int safeZoneTimer = 0;
+    private static final int SAFE_ZONE_SIZE = 150;
+    private static final int SAFE_ZONE_DURATION = 900;   // 15秒
+    private static final int SAFE_ZONE_COOLDOWN = 900;   // 15秒
+
+    // ---------- 空袭参数 ----------
+    private double airstrikeRadius = 150;
+    private int airstrikeCooldownFrames = 1500;   // 默认25秒
+
+    private boolean warningActive = false;
+    private double warningX, warningY;
+    private int warningTimer = 0;
+    private boolean strikeActive = false;
+    private int strikeTimer = 0;
+    private static final int WARNING_DURATION = 90;
+    private static final int STRIKE_DURATION = 30;
+    private int airstrikeCooldown = 0;
+
+    // 玩家火炮打击
     class PlayerArtilleryStrike {
         double targetX, targetY;
-        double remainingFrames;
+        int remainingFrames;
         double strikeRadius;
-
         public PlayerArtilleryStrike(double tx, double ty, int frames, double radius) {
-            this.targetX = tx;
-            this.targetY = ty;
+            this.targetX = tx; this.targetY = ty;
             this.remainingFrames = frames;
             this.strikeRadius = radius;
         }
     }
     private ArrayList<PlayerArtilleryStrike> playerStrikes = new ArrayList<>();
 
-    // 空中支援列表
-    private ArrayList<Airstrike> airstrikes = new ArrayList<>();
+    // ---------- Boss后备队列 ----------
+    private ArrayList<EnemyTank> bossQueue = new ArrayList<>();
 
-    // 输入与控制变量
+    // 输入
     private boolean[] keys = new boolean[256];
     private Point2D mousePoint = new Point2D(0, 0);
     private Random random = new Random();
     private long lastShieldSpawnTime = 0;
-
-    // 空中支援控制变量
-    private double airstrikeCooldownTimer = 0;
-    private static final int AIRSTRIKE_CD_MAX = 900;
-
-    private long lastFrameNanos = 0;
-
     private Canvas canvas;
+
+    // ---------- 帧率无关的固定步长循环（来自 Lidada 分支：不随帧率变化的游戏速度） ----------
+    private long lastFrameNanos = 0;
+    private double frameAccumulator = 0;
+    private static final double LOGIC_STEP_NANOS = 1_000_000_000.0 / 60.0; // 逻辑固定 60Hz 一步
+    private static final double SPEED_MULTIPLIER = 1.15;                   // 整体移动提速 15%
 
     public static void main(String[] args) {
         launch(args);
@@ -297,11 +507,6 @@ public class Launcher extends Application {
         scene.setOnKeyPressed(e -> {
             int code = getKeyCodeValue(e.getCode());
             if (code > 0 && code < keys.length) keys[code] = true;
-
-            if (e.getCode() == KeyCode.DIGIT1 || e.getCode() == KeyCode.NUMPAD1) {
-                triggerOrExplodeAirstrike();
-            }
-
             if (gameState == STATE_HELP && e.getCode() == KeyCode.ESCAPE) {
                 gameState = STATE_MENU;
             }
@@ -314,16 +519,38 @@ public class Launcher extends Application {
 
         canvas.setOnMouseMoved(e -> mousePoint = new Point2D(e.getX(), e.getY()));
         canvas.setOnMouseDragged(e -> mousePoint = new Point2D(e.getX(), e.getY()));
-        canvas.setOnMousePressed(e -> handleMousePressed(e.getX(), e.getY()));
+
+        canvas.setOnMousePressed(e -> {
+            if (e.getButton() == MouseButton.PRIMARY) {
+                handleMousePressed(e.getX(), e.getY());
+            } else if (e.getButton() == MouseButton.SECONDARY) {
+                if (gameState == STATE_PLAYING && !isCountingDown && airstrikeCooldown <= 0) {
+                    warningX = e.getX();
+                    warningY = e.getY();
+                    warningTimer = WARNING_DURATION;
+                    warningActive = true;
+                    strikeActive = false;
+                }
+            }
+        });
 
         AnimationTimer gameLoop = new AnimationTimer() {
             @Override
             public void handle(long now) {
-                double delta = (lastFrameNanos == 0) ? 1.0
-                        : Math.min((now - lastFrameNanos) / 1_000_000_000.0 * 60.0, 3.0);
+                // 固定步长：无论显示器刷新率多少，逻辑都按 60Hz 推进，
+                // 游戏速度不再随帧率变化。render 仍按刷新率绘制，保证画面流畅。
+                if (lastFrameNanos == 0) lastFrameNanos = now;
+                frameAccumulator += (now - lastFrameNanos);
                 lastFrameNanos = now;
-                if (gameState == STATE_PLAYING) {
-                    updateGame(delta);
+                // 防止卡顿后一次性补帧过多（spiral of death）
+                if (frameAccumulator > LOGIC_STEP_NANOS * 5) {
+                    frameAccumulator = LOGIC_STEP_NANOS * 5;
+                }
+                while (frameAccumulator >= LOGIC_STEP_NANOS) {
+                    if (gameState == STATE_PLAYING) {
+                        updateGame();
+                    }
+                    frameAccumulator -= LOGIC_STEP_NANOS;
                 }
                 render(gc);
             }
@@ -348,46 +575,38 @@ public class Launcher extends Application {
         }
     }
 
-    private void triggerOrExplodeAirstrike() {
-        if (gameState != STATE_PLAYING || isCountingDown) return;
-
-        if (!airstrikes.isEmpty()) {
-            for (Airstrike air : airstrikes) {
-                air.isExploded = true;
-            }
-            return;
-        }
-
-        if (airstrikeCooldownTimer <= 0) {
-            airstrikeCooldownTimer = AIRSTRIKE_CD_MAX;
-            for (int i = 0; i < 3; i++) {
-                double rx = random.nextInt(WIDTH - 200) + 100;
-                double ry = random.nextInt(HEIGHT - 200) + 100;
-                airstrikes.add(new Airstrike(rx, ry));
-            }
-        }
-    }
-
+    // ---------- 开始新关卡 ----------
     private void startNewLevel(boolean resetScoreAndLevel) {
         if (resetScoreAndLevel) {
             score = 0;
             level = 1;
-            playerLives = 3;
+            // selectedBuff 保留，不重置
         }
         showLevelTimer = 90;
-        airstrikeCooldownTimer = 0;
-
         isCountingDown = true;
         countdownTimer = 210;
-
         for (int i = 0; i < keys.length; i++) keys[i] = false;
 
         bullets.clear();
         enemies.clear();
         shields.clear();
         explosions.clear();
-        airstrikes.clear();
         playerStrikes.clear();
+        bossQueue.clear();  // 清空后备队列
+
+        warningActive = false;
+        strikeActive = false;
+        warningTimer = 0;
+        strikeTimer = 0;
+        airstrikeCooldown = 0;
+
+        if (selectedBuff == 3) {
+            airstrikeRadius = 180;
+            airstrikeCooldownFrames = 2100;  // 35秒
+        } else {
+            airstrikeRadius = 150;
+            airstrikeCooldownFrames = 1500;  // 25秒
+        }
 
         generateRandomWalls();
 
@@ -398,34 +617,66 @@ public class Launcher extends Application {
         }
         player = new PlayerTank(px, py, selectedTankType);
         player.invincibleTimer = 300;
+        player.health = 5;
 
-        // 修改后的 Boss 关卡逻辑
+        // 生成敌人（Boss关或普通关）
         if (level % 4 == 0) {
-            // 计算当前关卡需要多少个 Boss
             int bossCount = 1 + ((level / 4) - 1);
-
             for (int i = 0; i < bossCount; i++) {
-                // 为了避免 Boss 重叠，分散它们的生成位置
-                double startX = (WIDTH / 4.0) + (i % 2) * (WIDTH / 2.0);
-                double startY = (HEIGHT / 4.0) + (i / 2) * (HEIGHT / 3.0);
+                int bossType = random.nextInt(3);
+                EnemyTank boss = null;
+                boolean placed = false;
+                int attempts = 0;
+                while (!placed && attempts < 100) {
+                    double startX = random.nextInt(WIDTH - 100) + 50;
+                    double startY = random.nextInt(HEIGHT - 100) + 50;
+                    if (isCollidingWithWalls(startX, startY, 50)) {
+                        attempts++;
+                        continue;
+                    }
+                    // 检测与已有敌人（此时enemies为空，但为安全保留）
+                    boolean overlap = false;
+                    for (EnemyTank existing : enemies) {
+                        if (getDistance(startX, startY, existing.x, existing.y) < 70) {
+                            overlap = true;
+                            break;
+                        }
+                    }
+                    if (overlap) {
+                        attempts++;
+                        continue;
+                    }
 
-                BossTank boss = new BossTank(startX, startY);
-                // 确保 Boss 不卡墙
-                while (isCollidingWithWalls(boss.x, boss.y, boss.size)) {
-                    boss.x += 20;
-                    boss.y += 20;
+                    if (bossType == 0) boss = new BossTank(startX, startY);
+                    else if (bossType == 1) boss = new PinkBoss(startX, startY);
+                    else boss = new OrangeBoss(startX, startY);
+                    placed = true;
                 }
-                enemies.add(boss);
+
+                if (!placed) {
+                    // 保底：使用固定位置
+                    double startX = (WIDTH / 4.0) + (i % 2) * (WIDTH / 2.0);
+                    double startY = (HEIGHT / 4.0) + (i / 2) * (HEIGHT / 3.0);
+                    if (bossType == 0) boss = new BossTank(startX, startY);
+                    else if (bossType == 1) boss = new PinkBoss(startX, startY);
+                    else boss = new OrangeBoss(startX, startY);
+                    while (isCollidingWithWalls(boss.x, boss.y, boss.size)) {
+                        boss.x += 20;
+                        boss.y += 20;
+                    }
+                }
+                if (boss != null) {
+                    bossQueue.add(boss);
+                }
+            }
+
+            // 从后备队列中取出最多4个加入战场
+            int spawnCount = Math.min(4, bossQueue.size());
+            for (int i = 0; i < spawnCount; i++) {
+                enemies.add(bossQueue.remove(0));
             }
         } else {
-            // 原有普通关卡逻辑
-            int enemyCount = 0;
-            if (level == 1) enemyCount = 1;
-            else if (level == 2) enemyCount = 2;
-            else if (level == 3) enemyCount = 3;
-            else if (level == 5) enemyCount = 5;
-            else enemyCount = 6;
-
+            int enemyCount = (level == 1) ? 1 : (level == 2 ? 2 : (level == 3 ? 3 : (level == 5 ? 5 : 6)));
             for (int i = 0; i < enemyCount; i++) {
                 int ex, ey;
                 do {
@@ -435,12 +686,19 @@ public class Launcher extends Application {
 
                 int eType = random.nextInt(3);
                 Color eColor = (eType == TANK_NORMAL) ? Color.GREEN : (eType == TANK_SHOTGUN ? Color.YELLOW : Color.BLUE);
-                enemies.add(new EnemyTank(ex, ey, eType, eColor));
+                EnemyTank enemy = new EnemyTank(ex, ey, eType);
+                enemy.color = eColor;
+                enemies.add(enemy);
             }
         }
         lastShieldSpawnTime = System.currentTimeMillis();
+
+        safeZone = null;
+        safeZoneState = 0;
+        safeZoneTimer = 0;
     }
 
+    // ---------- 生成墙体 ----------
     private void generateRandomWalls() {
         walls.clear();
         walls.add(new Wall(0, 0, WIDTH, 20));
@@ -448,37 +706,33 @@ public class Launcher extends Application {
         walls.add(new Wall(0, 0, 20, HEIGHT));
         walls.add(new Wall(WIDTH - 20, 0, 20, HEIGHT));
 
-        // 大幅暴增随机墙体数量
-        int wallCount = random.nextInt(14) + 35;
+        int wallCount = random.nextInt(15) + 25;
         for (int i = 0; i < wallCount; i++) {
             int wx = random.nextInt(WIDTH - 300) + 150;
             int wy = random.nextInt(HEIGHT - 250) + 80;
+            int w = random.nextBoolean() ? 60 : 16;
+            int h = (w == 16) ? 60 : 16;
 
-            // 缩小横纵截面厚度为 18 像素
-            int w = random.nextBoolean() ? 75 : 18;
-            int h = (w == 18) ? 75 : 18;
-
-            // 安全区半径保护：保障玩家出生位置和地图中心枢纽不被强行封堵
             if (getDistance(wx + w/2.0, wy + h/2.0, 100, HEIGHT/2.0) < 95 ||
                     getDistance(wx + w/2.0, wy + h/2.0, WIDTH/2.0, HEIGHT/2.0) < 95) {
                 continue;
             }
 
             Wall newWall = new Wall(wx, wy, w, h);
-            boolean overlap = false;
-            // 适当缩减墙体间距阈值为 45 像素，生成紧凑密集的战术车道
-            for(Wall existing : walls) {
-                if (existing.intersects(wx - 45, wy - 45, w + 90, h + 90)) {
-                    overlap = true;
+            boolean tooClose = false;
+            for (Wall existing : walls) {
+                if (existing.intersects(wx - 50, wy - 50, w + 100, h + 100)) {
+                    tooClose = true;
                     break;
                 }
             }
-            if(!overlap) {
+            if (!tooClose) {
                 walls.add(newWall);
             }
         }
     }
 
+    // ---------- 碰撞辅助 ----------
     private boolean isCollidingWithWalls(double x, double y, int size) {
         double rX = x - size / 2.0;
         double rY = y - size / 2.0;
@@ -502,7 +756,6 @@ public class Launcher extends Application {
         return Math.sqrt((x1 - x2) * (x1 - x2) + (y1 - y2) * (y1 - y2));
     }
 
-    // 判断射线/线段是否穿过某堵墙，实现掩体动态延时计算
     private int countWallsBetween(double x1, double y1, double x2, double y2) {
         int count = 0;
         for (Wall w : walls) {
@@ -532,37 +785,81 @@ public class Launcher extends Application {
         return (u >= 0 && u <= 1 && v >= 0 && v <= 1);
     }
 
-    private void updateGame(double delta) {
-        if (showLevelTimer > 0) showLevelTimer -= delta;
-
-        if (isCountingDown) {
-            countdownTimer -= delta;
-            if (countdownTimer <= 0) {
-                isCountingDown = false;
-            }
+    // ---------- 当Boss阵亡时，从后备队列补充 ----------
+    private void replaceBossIfNeeded(EnemyTank removedEnemy) {
+        // 判断是否为Boss
+        boolean isBoss = (removedEnemy instanceof BossTank) ||
+                (removedEnemy instanceof PinkBoss) ||
+                (removedEnemy instanceof OrangeBoss);
+        if (!isBoss || bossQueue.isEmpty()) {
             return;
         }
 
-        if (airstrikeCooldownTimer > 0) {
-            airstrikeCooldownTimer -= delta;
+        EnemyTank newBoss = bossQueue.remove(0);
+        boolean placed = false;
+        int attempts = 0;
+        while (!placed && attempts < 100) {
+            double sx = random.nextInt(WIDTH - 100) + 50;
+            double sy = random.nextInt(HEIGHT - 100) + 50;
+            if (!isCollidingWithWalls(sx, sy, newBoss.size)) {
+                boolean overlap = false;
+                for (EnemyTank other : enemies) {
+                    if (getDistance(sx, sy, other.x, other.y) < 70) {
+                        overlap = true;
+                        break;
+                    }
+                }
+                if (!overlap) {
+                    newBoss.x = sx;
+                    newBoss.y = sy;
+                    placed = true;
+                }
+            }
+            attempts++;
+        }
+        if (!placed) {
+            // 保底位置
+            newBoss.x = WIDTH / 2.0;
+            newBoss.y = HEIGHT / 4.0;
+        }
+        enemies.add(newBoss);
+    }
+
+    // ---------- 游戏更新 ----------
+    private void updateGame() {
+        if (showLevelTimer > 0) showLevelTimer--;
+
+        if (isCountingDown) {
+            countdownTimer--;
+            if (countdownTimer <= 0) isCountingDown = false;
+            return;
         }
 
-        Iterator<Airstrike> airIter = airstrikes.iterator();
-        while (airIter.hasNext()) {
-            Airstrike air = airIter.next();
-            air.update(delta);
-            if (air.isExploded) {
-                triggerAirstrikeDamage(air.x, air.y, air.radius);
-                explosions.add(new ExplosionEffect(air.x, air.y));
-                airIter.remove();
+        if (airstrikeCooldown > 0) airstrikeCooldown--;
+
+        // 空袭预警/打击
+        if (warningActive) {
+            warningTimer--;
+            if (warningTimer <= 0) {
+                warningActive = false;
+                strikeActive = true;
+                strikeTimer = STRIKE_DURATION;
+            }
+        }
+        if (strikeActive) {
+            strikeTimer--;
+            if (strikeTimer <= 0) {
+                executeAirstrike(warningX, warningY, airstrikeRadius);
+                strikeActive = false;
+                airstrikeCooldown = airstrikeCooldownFrames;
             }
         }
 
-        // 更新玩家火炮定点打击倒计时队列
+        // 玩家火炮打击
         Iterator<PlayerArtilleryStrike> strikeIter = playerStrikes.iterator();
         while (strikeIter.hasNext()) {
             PlayerArtilleryStrike strike = strikeIter.next();
-            strike.remainingFrames -= delta;
+            strike.remainingFrames--;
             if (strike.remainingFrames <= 0) {
                 explosions.add(new ExplosionEffect(strike.targetX, strike.targetY));
                 triggerDynamicExplosionDamage(strike.targetX, strike.targetY, strike.strikeRadius);
@@ -570,20 +867,22 @@ public class Launcher extends Application {
             }
         }
 
+        // 玩家移动
         double dx = 0, dy = 0;
-        if (keys[87]) dy -= 3 * SPEED_MULTIPLIER * delta;
-        if (keys[83]) dy += 3 * SPEED_MULTIPLIER * delta;
-        if (keys[65]) dx -= 3 * SPEED_MULTIPLIER * delta;
-        if (keys[68]) dx += 3 * SPEED_MULTIPLIER * delta;
+        if (keys[87]) dy -= 3 * SPEED_MULTIPLIER;
+        if (keys[83]) dy += 3 * SPEED_MULTIPLIER;
+        if (keys[65]) dx -= 3 * SPEED_MULTIPLIER;
+        if (keys[68]) dx += 3 * SPEED_MULTIPLIER;
         if (dx != 0 || dy != 0) {
             player.move(dx, dy, walls);
         }
-        player.update(delta);
+        player.update();
         player.angle = Math.atan2(mousePoint.getY() - player.y, mousePoint.getX() - player.x);
 
+        // 护盾生成
         long nowTime = System.currentTimeMillis();
         if (nowTime - lastShieldSpawnTime > 10000 && shields.size() < 2) {
-            if (random.nextDouble() < 0.03 * delta) {
+            if (random.nextInt(100) < 3) {
                 int sx = random.nextInt(WIDTH - 100) + 50;
                 int sy = random.nextInt(HEIGHT - 150) + 50;
                 if (!isCollidingWithWalls(sx, sy, 20)) {
@@ -602,15 +901,45 @@ public class Launcher extends Application {
             }
         }
 
-        for (EnemyTank enemy : enemies) {
-            enemy.updateAI(player, bullets, walls, delta);
-            enemy.update(delta);
+        // ---------- 神佑之地更新 ----------
+        if (selectedBuff == 1) {
+            if (safeZoneState == 0) {
+                safeZoneTimer--;
+                if (safeZoneTimer <= 0) {
+                    int sz = SAFE_ZONE_SIZE;
+                    int sx = random.nextInt(WIDTH - sz);
+                    int sy = random.nextInt(HEIGHT - 80 - sz);
+                    safeZone = new SafeZone(sx, sy, sz, sz);
+                    safeZone.active = true;
+                    safeZone.remaining = SAFE_ZONE_DURATION;
+                    safeZoneState = 1;
+                    safeZoneTimer = SAFE_ZONE_DURATION;
+                }
+            } else {
+                safeZone.remaining--;
+                if (safeZone.remaining <= 0) {
+                    safeZone.active = false;
+                    safeZoneState = 0;
+                    safeZoneTimer = SAFE_ZONE_COOLDOWN;
+                }
+            }
+        } else {
+            safeZone = null;
+            safeZoneState = 0;
+            safeZoneTimer = 0;
         }
 
+        // 敌人 AI
+        for (EnemyTank enemy : enemies) {
+            enemy.updateAI(player, bullets, walls);
+            enemy.update();
+        }
+
+        // 子弹更新
         Iterator<Bullet> bIter = bullets.iterator();
         while (bIter.hasNext()) {
             Bullet b = bIter.next();
-            b.move(walls, delta);
+            b.move(walls);
             if (!b.isActive) {
                 if (b.type == TANK_ARTILLERY) {
                     explosions.add(new ExplosionEffect(b.x, b.y));
@@ -620,36 +949,38 @@ public class Launcher extends Application {
                 continue;
             }
 
+            // 玩家被敌人子弹击中
             if (b.isEnemyBullet && getDistance(b.x, b.y, player.x, player.y) < 20) {
-                damagePlayer();
+                if (player.invincibleTimer <= 0) {
+                    player.takeDamage(1);
+                }
                 bIter.remove();
                 continue;
             }
 
+            // 玩家子弹击中敌人
             if (!b.isEnemyBullet) {
                 boolean hitEnemy = false;
                 Iterator<EnemyTank> eIter = enemies.iterator();
                 while (eIter.hasNext()) {
                     EnemyTank enemy = eIter.next();
-
                     if (enemy instanceof BossTank && ((BossTank) enemy).isTeleporting) {
                         continue;
                     }
-
                     if (getDistance(b.x, b.y, enemy.x, enemy.y) < 20) {
                         hitEnemy = true;
-
-                        if (enemy instanceof BossTank) {
-                            ((BossTank) enemy).hp--;
-                            if (((BossTank) enemy).hp <= 0) {
+                        if (enemy instanceof OrangeBoss && ((OrangeBoss) enemy).hasShield) {
+                            ((OrangeBoss) enemy).hasShield = false;
+                            ((OrangeBoss) enemy).shieldCooldown = 720;
+                        } else {
+                            enemy.hp -= b.damage;
+                            if (enemy.hp <= 0) {
                                 eIter.remove();
                                 score++;
+                                // 若阵亡的是Boss，尝试补充
+                                replaceBossIfNeeded(enemy);
                             }
-                        } else {
-                            eIter.remove();
-                            score++;
                         }
-
                         if (b.type == TANK_ARTILLERY) {
                             explosions.add(new ExplosionEffect(b.x, b.y));
                             triggerExplosionDamage(b.x, b.y);
@@ -664,92 +995,84 @@ public class Launcher extends Application {
             }
         }
 
+        // 爆炸特效
         Iterator<ExplosionEffect> expIter = explosions.iterator();
         while (expIter.hasNext()) {
             ExplosionEffect exp = expIter.next();
-            exp.update(delta);
+            exp.update();
             if (!exp.active) expIter.remove();
         }
 
-        if (enemies.isEmpty() && showLevelTimer <= 0) {
+        // 关卡结束条件：场上无敌人和后备队列无Boss
+        if (enemies.isEmpty() && bossQueue.isEmpty() && showLevelTimer == 0) {
             level++;
             startNewLevel(false);
         }
     }
 
-    private void damagePlayer() {
-        if (player.invincibleTimer > 0) return;
-        playerLives--;
-        if (playerLives <= 0) {
-            gameState = STATE_GAMEOVER;
-        } else {
-            player.invincibleTimer = 90; // 短暂无敌，避免连续判定
-        }
-    }
-
+    // ---------- 爆炸伤害（含工业革命加成） ----------
     private void triggerExplosionDamage(double ex, double ey) {
         triggerDynamicExplosionDamage(ex, ey, 80);
     }
 
     private void triggerDynamicExplosionDamage(double ex, double ey, double radius) {
+        int enemyDamage = 1 + (selectedBuff == 2 ? 1 : 0);
+
         if (getDistance(ex, ey, player.x, player.y) < radius) {
-            damagePlayer();
+            if (player.invincibleTimer <= 0) {
+                player.takeDamage(1);
+            }
         }
-
         Iterator<EnemyTank> eIter = enemies.iterator();
         while (eIter.hasNext()) {
             EnemyTank enemy = eIter.next();
-
-            if (enemy instanceof BossTank && ((BossTank) enemy).isTeleporting) {
-                continue;
-            }
-
+            if (enemy instanceof BossTank && ((BossTank) enemy).isTeleporting) continue;
             if (getDistance(ex, ey, enemy.x, enemy.y) < radius) {
-                if (enemy instanceof BossTank) {
-                    ((BossTank) enemy).hp--;
-                    if (((BossTank) enemy).hp <= 0) {
+                if (enemy instanceof OrangeBoss && ((OrangeBoss) enemy).hasShield) {
+                    ((OrangeBoss) enemy).hasShield = false;
+                    ((OrangeBoss) enemy).shieldCooldown = 720;
+                } else {
+                    enemy.hp -= enemyDamage;
+                    if (enemy.hp <= 0) {
                         eIter.remove();
                         score++;
+                        replaceBossIfNeeded(enemy);
                     }
-                } else {
-                    eIter.remove();
-                    score++;
                 }
             }
         }
     }
 
-    private void triggerAirstrikeDamage(double ax, double ay, double radius) {
-        if (getDistance(ax, ay, player.x, player.y) < radius) {
-            damagePlayer();
-        }
-
-        Iterator<EnemyTank> eIter = enemies.iterator();
-        while (eIter.hasNext()) {
-            EnemyTank enemy = eIter.next();
-
-            if (enemy instanceof BossTank && ((BossTank) enemy).isTeleporting) {
-                continue;
+    // 空袭伤害固定1（不受工业革命影响）
+    private void executeAirstrike(double cx, double cy, double radius) {
+        if (getDistance(cx, cy, player.x, player.y) < radius) {
+            if (player.invincibleTimer <= 0) {
+                player.takeDamage(1);
             }
-
-            if (getDistance(ax, ay, enemy.x, enemy.y) < radius) {
-                if (enemy instanceof BossTank) {
-                    ((BossTank) enemy).hp--;
-                    if (((BossTank) enemy).hp <= 0) {
-                        eIter.remove();
-                        score++;
-                    }
+        }
+        Iterator<EnemyTank> it = enemies.iterator();
+        while (it.hasNext()) {
+            EnemyTank enemy = it.next();
+            if (enemy instanceof BossTank && ((BossTank) enemy).isTeleporting) continue;
+            if (getDistance(cx, cy, enemy.x, enemy.y) < radius) {
+                if (enemy instanceof OrangeBoss && ((OrangeBoss) enemy).hasShield) {
+                    ((OrangeBoss) enemy).hasShield = false;
+                    ((OrangeBoss) enemy).shieldCooldown = 720;
                 } else {
-                    eIter.remove();
-                    score++;
+                    enemy.hp--;
+                    if (enemy.hp <= 0) {
+                        it.remove();
+                        score++;
+                        replaceBossIfNeeded(enemy);
+                    }
                 }
             }
         }
     }
 
+    // ---------- 鼠标处理 ----------
     private void handleMousePressed(double mx, double my) {
         if (gameState == STATE_MENU) {
-            // Click help button
             if (mx >= WIDTH - 70 && mx <= WIDTH - 30 && my >= 20 && my <= 60) {
                 gameState = STATE_HELP;
                 return;
@@ -761,43 +1084,114 @@ public class Launcher extends Application {
                 }
             }
             if (mx >= WIDTH / 2 - 100 && mx <= WIDTH / 2 + 100 && my >= 460 && my <= 520) {
-                gameState = STATE_PLAYING;
-                startNewLevel(true);
+                gameState = STATE_SELECT;
+            }
+        } else if (gameState == STATE_SELECT) {
+            int cardWidth = 200, cardHeight = 250;
+            int gap = 30;
+            int startX = (WIDTH - (cardWidth * 3 + gap * 2)) / 2;
+            int[] cardX = {startX, startX + cardWidth + gap, startX + 2 * (cardWidth + gap)};
+            int cardY = (HEIGHT - cardHeight) / 2;
+            for (int i = 0; i < 3; i++) {
+                if (mx >= cardX[i] && mx <= cardX[i] + cardWidth &&
+                        my >= cardY && my <= cardY + cardHeight) {
+                    selectedBuff = i + 1;
+                    gameState = STATE_PLAYING;
+                    startNewLevel(true);
+                    break;
+                }
             }
         } else if (gameState == STATE_PLAYING) {
             if (!isCountingDown) {
                 player.shoot(bullets, mousePoint);
             }
         } else if (gameState == STATE_HELP) {
-
-            if (mx >= WIDTH / 2.0 - 100 &&
-                    mx <= WIDTH / 2.0 + 100 &&
-                    my >= 620 &&
-                    my <= 670) {
-
+            if (mx >= WIDTH / 2.0 - 100 && mx <= WIDTH / 2.0 + 100 &&
+                    my >= 620 && my <= 670) {
                 gameState = STATE_MENU;
             }
-
         } else if (gameState == STATE_GAMEOVER) {
-            if (mx >= WIDTH / 2 - 40 && mx <= WIDTH / 2 + 40 && my >= HEIGHT / 2 + 20 && my <= HEIGHT / 2 + 120) {
+            if (mx >= WIDTH / 2 - 40 && mx <= WIDTH / 2 + 40 &&
+                    my >= HEIGHT / 2 + 20 && my <= HEIGHT / 2 + 120) {
                 gameState = STATE_MENU;
+                selectedBuff = 0;
             }
         }
     }
 
+    // ---------- 渲染 ----------
     private void render(GraphicsContext gc) {
         gc.clearRect(0, 0, WIDTH, HEIGHT);
-        if (gameState == STATE_MENU) {
-            drawMenu(gc);
-        } else if (gameState == STATE_PLAYING) {
-            drawGame(gc);
-        } else if (gameState == STATE_GAMEOVER) {
-            drawGameOver(gc);
-        }else if (gameState == STATE_HELP) {
-            drawHelp(gc);
-        }
+        if (gameState == STATE_MENU) drawMenu(gc);
+        else if (gameState == STATE_SELECT) drawSelectScene(gc);
+        else if (gameState == STATE_PLAYING) drawGame(gc);
+        else if (gameState == STATE_GAMEOVER) drawGameOver(gc);
+        else if (gameState == STATE_HELP) drawHelp(gc);
     }
 
+    // ---------- 选择场景 ----------
+    private void drawSelectScene(GraphicsContext gc) {
+        gc.setFill(Color.rgb(20, 20, 40));
+        gc.fillRect(0, 0, WIDTH, HEIGHT);
+
+        gc.setFill(Color.WHITE);
+        gc.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 36));
+        gc.fillText("选择你的战略卡牌", WIDTH / 2.0 - 150, 80);
+
+        String[] titles = {"神佑", "工业革命", "制空权"};
+        String[] descs = {
+                "信徒们，虔诚的祈愿吧，\n战斗过程中随机刷新神佑之地",
+                "铁与火铸就传奇，\n所有坦克的子弹伤害加1",
+                "我方已消灭敌方空军，\n空袭范围增加，但飞机整备时间增加"
+        };
+        Color[] cardColors = {Color.GREEN, Color.ORANGE, Color.CYAN};
+
+        int cardWidth = 200, cardHeight = 260;
+        int gap = 30;
+        int startX = (WIDTH - (cardWidth * 3 + gap * 2)) / 2;
+        int cardY = (HEIGHT - cardHeight) / 2 + 20;
+
+        double mouseX = mousePoint.getX();
+        double mouseY = mousePoint.getY();
+
+        for (int i = 0; i < 3; i++) {
+            int x = startX + i * (cardWidth + gap);
+            int y = cardY;
+            boolean hover = (mouseX >= x && mouseX <= x + cardWidth &&
+                    mouseY >= y && mouseY <= y + cardHeight);
+
+            Color base = cardColors[i];
+            Color fillColor = hover ? base.deriveColor(0, 1, 1.3, 1) : base.deriveColor(0, 1, 0.6, 1);
+            gc.setFill(fillColor);
+            gc.fillRoundRect(x, y, cardWidth, cardHeight, 15, 15);
+            gc.setStroke(Color.WHITE);
+            gc.setLineWidth(2);
+            gc.strokeRoundRect(x, y, cardWidth, cardHeight, 15, 15);
+
+            gc.setFill(Color.WHITE);
+            gc.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 28));
+            gc.fillText(titles[i], x + 50, y + 40);
+
+            gc.setFont(Font.font("Microsoft YaHei", FontWeight.NORMAL, 16));
+            gc.setFill(Color.rgb(220, 220, 220));
+            String[] lines = descs[i].split("\n");
+            for (int j = 0; j < lines.length; j++) {
+                gc.fillText(lines[j], x + 15, y + 90 + j * 28);
+            }
+
+            gc.setFill(Color.rgb(255, 255, 255, 0.15));
+            gc.fillOval(x + cardWidth - 40, y + 10, 25, 25);
+            gc.setFill(Color.WHITE);
+            gc.setFont(Font.font("Arial", FontWeight.BOLD, 18));
+            gc.fillText(String.valueOf(i+1), x + cardWidth - 30, y + 32);
+        }
+
+        gc.setFill(Color.rgb(200, 200, 200, 0.7));
+        gc.setFont(Font.font("Microsoft YaHei", FontWeight.NORMAL, 16));
+        gc.fillText("点击卡片选择，之后将开始游戏", WIDTH / 2.0 - 120, HEIGHT - 50);
+    }
+
+    // ---------- 菜单 ----------
     private void drawMenu(GraphicsContext gc) {
         gc.setFill(Color.rgb(30, 30, 30));
         gc.fillRect(0, 0, WIDTH, HEIGHT);
@@ -837,23 +1231,20 @@ public class Launcher extends Application {
         gc.setFill(Color.WHITE);
         gc.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 24));
         gc.fillText("开始游戏", WIDTH / 2.0 - 48, 475);
-        // Help button
         gc.setFill(Color.DARKBLUE);
         gc.fillOval(WIDTH - 70, 20, 40, 40);
-
         gc.setStroke(Color.WHITE);
         gc.setLineWidth(2);
         gc.strokeOval(WIDTH - 70, 20, 40, 40);
-
         gc.setFill(Color.WHITE);
         gc.setFont(Font.font("Arial", FontWeight.BOLD, 24));
         gc.fillText("?", WIDTH - 56, 24);
     }
 
+    // ---------- 帮助 ----------
     private void drawHelp(GraphicsContext gc) {
         gc.setFill(Color.rgb(25, 25, 25));
         gc.fillRect(0, 0, WIDTH, HEIGHT);
-
         gc.setTextBaseline(VPos.TOP);
 
         gc.setFill(Color.WHITE);
@@ -868,7 +1259,7 @@ public class Launcher extends Application {
         gc.fillText("W / A / S / D: Move the tank", 180, 285);
         gc.fillText("Mouse Movement: Aim the cannon", 180, 320);
         gc.fillText("Left Mouse Button: Fire", 180, 355);
-        gc.fillText("Key 1: Call air support / detonate airstrike", 180, 390);
+        gc.fillText("Right Mouse Button: Call airstrike (warning then strike, 25s cooldown)", 180, 390);
 
         gc.fillText("Tank Types:", 180, 455);
         gc.fillText("Normal Tank: Continuous fire. Bullets can bounce once.", 180, 490);
@@ -886,6 +1277,7 @@ public class Launcher extends Application {
         gc.fillText("Back", WIDTH / 2.0 - 28, 630);
     }
 
+    // ---------- 绘制游戏 ----------
     private void drawGame(GraphicsContext gc) {
         gc.setFill(Color.rgb(55, 55, 55));
         gc.fillRect(0, 0, WIDTH, HEIGHT);
@@ -908,12 +1300,13 @@ public class Launcher extends Application {
             gc.setStroke(Color.WHITE);
             gc.setLineWidth(1.5);
             gc.setLineDashes(4);
-            gc.strokeOval(strike.targetX - strike.strikeRadius, strike.targetY - strike.strikeRadius, strike.strikeRadius * 2, strike.strikeRadius * 2);
+            gc.strokeOval(strike.targetX - strike.strikeRadius, strike.targetY - strike.strikeRadius,
+                    strike.strikeRadius * 2, strike.strikeRadius * 2);
             gc.setLineDashes(null);
-
             gc.setFill(Color.WHITE);
             gc.setFont(Font.font("Impact", FontWeight.NORMAL, 14));
-            gc.fillText(String.format("%.1fs", strike.remainingFrames / 60.0), strike.targetX - 10, strike.targetY - 25);
+            gc.fillText(String.format("%.1fs", strike.remainingFrames / 60.0),
+                    strike.targetX - 10, strike.targetY - 25);
         }
 
         if (player.type == TANK_ARTILLERY) {
@@ -926,7 +1319,39 @@ public class Launcher extends Application {
             gc.restore();
         }
 
-        // 绘制玩家
+        if (warningActive) {
+            gc.setStroke(Color.YELLOW);
+            gc.setLineWidth(3);
+            gc.setLineDashes(8);
+            gc.strokeOval(warningX - airstrikeRadius, warningY - airstrikeRadius,
+                    airstrikeRadius * 2, airstrikeRadius * 2);
+            gc.setLineDashes(null);
+            gc.setFill(Color.YELLOW);
+            gc.fillOval(warningX - 4, warningY - 4, 8, 8);
+        }
+        if (strikeActive) {
+            gc.setStroke(Color.RED);
+            gc.setLineWidth(4);
+            gc.setFill(Color.rgb(255, 0, 0, 0.2));
+            gc.fillOval(warningX - airstrikeRadius, warningY - airstrikeRadius,
+                    airstrikeRadius * 2, airstrikeRadius * 2);
+            gc.strokeOval(warningX - airstrikeRadius, warningY - airstrikeRadius,
+                    airstrikeRadius * 2, airstrikeRadius * 2);
+        }
+
+        // 神佑之地
+        if (selectedBuff == 1 && safeZone != null && safeZone.active) {
+            gc.setFill(Color.rgb(0, 200, 0, 0.35));
+            gc.fillRect(safeZone.x, safeZone.y, safeZone.width, safeZone.height);
+            gc.setStroke(Color.rgb(0, 255, 0, 0.8));
+            gc.setLineWidth(2);
+            gc.strokeRect(safeZone.x, safeZone.y, safeZone.width, safeZone.height);
+            gc.setFill(Color.WHITE);
+            gc.setFont(Font.font("Arial", FontWeight.BOLD, 14));
+            gc.fillText("神佑", safeZone.x + 4, safeZone.y - 4);
+        }
+
+        // 玩家坦克
         gc.save();
         gc.translate(player.x, player.y);
         gc.rotate(Math.toDegrees(player.angle));
@@ -944,6 +1369,7 @@ public class Launcher extends Application {
             gc.strokeOval(player.x - 30, player.y - 30, 60, 60);
         }
 
+        // 敌人
         for (EnemyTank enemy : enemies) {
             if (enemy instanceof BossTank && ((BossTank) enemy).isTeleporting) {
                 gc.save();
@@ -969,7 +1395,7 @@ public class Launcher extends Application {
             gc.translate(enemy.x, enemy.y);
             gc.rotate(Math.toDegrees(enemy.angle));
             gc.setFill(enemy.color);
-            if (enemy instanceof BossTank) {
+            if (enemy instanceof BossTank || enemy instanceof PinkBoss || enemy instanceof OrangeBoss) {
                 gc.fillRect(-25, -20, 50, 40);
                 gc.setFill(Color.LIGHTGRAY);
                 gc.fillRect(-8, -15, 22, 30);
@@ -984,13 +1410,8 @@ public class Launcher extends Application {
             }
             gc.restore();
 
-            if (enemy instanceof BossTank) {
-                BossTank bTank = (BossTank) enemy;
-                gc.setFill(Color.RED);
-                gc.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 16));
-                StringBuilder bossHearts = new StringBuilder();
-                for (int i = 0; i < bTank.hp; i++) bossHearts.append("♥");
-                gc.fillText(bossHearts.toString(), enemy.x - 25, enemy.y - 35);
+            if (enemy instanceof OrangeBoss) {
+                ((OrangeBoss) enemy).draw(gc);
             }
 
             if (enemy.type == TANK_ARTILLERY && enemy.isCharging) {
@@ -1012,24 +1433,13 @@ public class Launcher extends Application {
             }
         }
 
+        // 子弹
         for (Bullet b : bullets) {
             gc.setFill(b.color);
             gc.fillOval(b.x - b.radius, b.y - b.radius, b.radius * 2, b.radius * 2);
         }
 
-        for (Airstrike air : airstrikes) {
-            if (air.timer > 120) {
-                gc.setStroke(Color.YELLOW);
-                gc.setFill(Color.rgb(255, 255, 0, 0.15));
-            } else {
-                gc.setStroke(Color.RED);
-                gc.setFill(Color.rgb(255, 0, 0, 0.25));
-            }
-            gc.setLineWidth(3);
-            gc.fillOval(air.x - air.radius, air.y - air.radius, air.radius * 2, air.radius * 2);
-            gc.strokeOval(air.x - air.radius, air.y - air.radius, air.radius * 2, air.radius * 2);
-        }
-
+        // 爆炸特效
         for (ExplosionEffect exp : explosions) {
             gc.setFill(Color.rgb(0, 150, 255, 0.3));
             gc.fillOval(exp.x - 80, exp.y - 80, 160, 160);
@@ -1038,32 +1448,40 @@ public class Launcher extends Application {
             gc.strokeOval(exp.x - 80, exp.y - 80, 160, 160);
         }
 
+        // ---------- HUD ----------
         gc.setFill(Color.BLACK);
         gc.fillRect(0, HEIGHT - 50, WIDTH, 50);
 
         gc.setFill(Color.WHITE);
         gc.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 18));
-        gc.fillText("我的得分: " + score, 40, HEIGHT - 40);
-        gc.fillText("当前关卡: " + level, WIDTH - 160, HEIGHT - 40);
+        gc.fillText("得分: " + score, 40, HEIGHT - 40);
+        gc.fillText("关卡: " + level, WIDTH - 160, HEIGHT - 40);
+        gc.fillText("血量: " + player.health, 200, HEIGHT - 40);
 
-        gc.setFill(Color.RED);
-        StringBuilder hearts = new StringBuilder();
-        for (int i = 0; i < playerLives; i++) hearts.append("♥");
-        gc.fillText(hearts.toString(), 40, HEIGHT - 18);
+        String buffStr = "";
+        if (selectedBuff == 1) buffStr = "【神佑】";
+        else if (selectedBuff == 2) buffStr = "【工业革命】";
+        else if (selectedBuff == 3) buffStr = "【制空权】";
+        gc.setFill(Color.GOLD);
+        gc.fillText(buffStr, 320, HEIGHT - 40);
 
         if (player.invincibleTimer > 0) {
-            gc.setFill(Color.GOLD);
-            gc.fillText(String.format("【无敌护盾激活】 剩余时间: %.1fs", player.invincibleTimer / 60.0), 220, HEIGHT - 40);
-        } else if (!airstrikes.isEmpty()) {
+            gc.setFill(Color.CYAN);
+            gc.fillText("护盾: " + String.format("%.1fs", player.invincibleTimer / 60.0), 440, HEIGHT - 40);
+        }
+
+        if (warningActive) {
+            gc.setFill(Color.YELLOW);
+            gc.fillText(String.format("【空袭预警中】 %.1fs", warningTimer / 60.0), 560, HEIGHT - 40);
+        } else if (strikeActive) {
             gc.setFill(Color.RED);
-            gc.fillText("【再次按下 1 键】 -> 全场立刻引爆空中空袭！", 220, HEIGHT - 40);
-        } else if (airstrikeCooldownTimer > 0) {
-            double remainSeconds = airstrikeCooldownTimer / 60.0;
-            gc.setFill(Color.rgb(255, 165, 0));
-            gc.fillText(String.format("【空中支援装填中】 剩余时间: %.1fs", remainSeconds), 220, HEIGHT - 40);
+            gc.fillText(String.format("【空袭进行中！】 %.1fs", strikeTimer / 60.0), 560, HEIGHT - 40);
+        } else if (airstrikeCooldown > 0) {
+            gc.setFill(Color.ORANGE);
+            gc.fillText(String.format("【空袭冷却中】 %.1fs", airstrikeCooldown / 60.0), 560, HEIGHT - 40);
         } else {
             gc.setFill(Color.GREENYELLOW);
-            gc.fillText("【1 键呼叫空中支援】 状态：就绪 (无限制次)", 220, HEIGHT - 40);
+            gc.fillText("【鼠标右键】 呼叫空袭 (就绪)", 560, HEIGHT - 40);
         }
 
         if (showLevelTimer > 0) {
@@ -1076,10 +1494,9 @@ public class Launcher extends Application {
             gc.save();
             gc.setTextBaseline(VPos.CENTER);
             if (countdownTimer > 30) {
-                int secondsLeft = (int)((countdownTimer - 31) / 60) + 1;
-                double frameInSecond = (countdownTimer - 31) % 60;
+                int secondsLeft = (countdownTimer - 31) / 60 + 1;
+                int frameInSecond = (countdownTimer - 31) % 60;
                 double scale = 1.0 + (frameInSecond / 60.0) * 0.6;
-
                 gc.setFont(Font.font("Impact", FontWeight.BOLD, 90 * scale));
                 gc.setFill(Color.BLACK);
                 gc.fillText(String.valueOf(secondsLeft), WIDTH / 2.0 - 20, HEIGHT / 2.0 - 20);
@@ -1095,6 +1512,7 @@ public class Launcher extends Application {
         }
     }
 
+    // ---------- 游戏结束 ----------
     private void drawGameOver(GraphicsContext gc) {
         gc.setTextBaseline(VPos.TOP);
         gc.setFill(Color.rgb(20, 20, 20, 0.94));
@@ -1120,27 +1538,7 @@ public class Launcher extends Application {
         gc.fillRect(WIDTH / 2.0 - 10, HEIGHT / 2.0 + 80, 20, 30);
     }
 
-    // 实体内部类类群
-
-    class Airstrike {
-        double x, y;
-        double radius = 110;
-        double timer = 180;
-        boolean isExploded = false;
-
-        public Airstrike(double x, double y) {
-            this.x = x;
-            this.y = y;
-        }
-
-        public void update(double delta) {
-            if (isExploded) return;
-            timer -= delta;
-            if (timer <= 0) {
-                isExploded = true;
-            }
-        }
-    }
+    // ==================== 实体类 ====================
 
     class Tank {
         double x, y;
@@ -1149,12 +1547,12 @@ public class Launcher extends Application {
         Color color;
         int size = 34;
 
-        double cooldown = 0;
+        int cooldown = 0;
         int burstCount = 0;
-        double burstCoolDown = 0;
+        int burstCoolDown = 0;
 
         boolean isCharging = false;
-        double chargeTimer = 0;
+        int chargeTimer = 0;
         double chargeTargetX, chargeTargetY;
 
         public Tank(double x, double y, int type) {
@@ -1166,11 +1564,11 @@ public class Launcher extends Application {
             else this.color = Color.BLUE;
         }
 
-        public void update(double delta) {
-            if (cooldown > 0) cooldown -= delta;
-            if (burstCoolDown > 0) burstCoolDown -= delta;
+        public void update() {
+            if (cooldown > 0) cooldown--;
+            if (burstCoolDown > 0) burstCoolDown--;
             if (isCharging) {
-                chargeTimer -= delta;
+                chargeTimer--;
                 if (chargeTimer <= 0) {
                     isCharging = false;
                     fireArtilleryBullet();
@@ -1192,7 +1590,7 @@ public class Launcher extends Application {
 
         private void fireArtilleryBullet() {
             double angleToTarget = Math.atan2(chargeTargetY - y, chargeTargetX - x);
-            Bullet b = new Bullet(x, y, angleToTarget, false, TANK_ARTILLERY, true, (int)(26 * SPEED_MULTIPLIER));
+            Bullet b = new Bullet(x, y, angleToTarget, false, TANK_ARTILLERY, true, 26);
             b.isEnemyBullet = (this instanceof EnemyTank);
             b.color = Color.BLUE;
             Launcher.this.bullets.add(b);
@@ -1200,29 +1598,48 @@ public class Launcher extends Application {
     }
 
     class PlayerTank extends Tank {
-        double invincibleTimer = 0;
+        int invincibleTimer = 0;
+        int health = 5;
 
         public PlayerTank(double x, double y, int type) {
             super(x, y, type);
         }
 
         @Override
-        public void update(double delta) {
-            super.update(delta);
+        public void update() {
+            super.update();
             if (invincibleTimer > 0) {
-                invincibleTimer -= delta;
+                invincibleTimer--;
+            }
+            if (health <= 0) {
+                gameState = STATE_GAMEOVER;
+            }
+        }
+
+        public void takeDamage(int amount) {
+            if (invincibleTimer > 0) return;
+            if (selectedBuff == 1 && safeZone != null && safeZone.active && safeZone.contains(this.x, this.y)) {
+                return;
+            }
+            health -= amount;
+            if (health < 0) health = 0;
+            if (health == 0) {
+                gameState = STATE_GAMEOVER;
             }
         }
 
         public void shoot(ArrayList<Bullet> bList, Point2D target) {
             if (isCharging) return;
 
+            int bulletDamage = (selectedBuff == 2) ? 2 : 1;
+
             if (type == TANK_NORMAL) {
                 if (burstCoolDown > 0) return;
                 if (cooldown <= 0) {
-                    Bullet b = new Bullet(x, y, angle, true, TANK_NORMAL, true, (int)(6 * SPEED_MULTIPLIER));
+                    Bullet b = new Bullet(x, y, angle, true, TANK_NORMAL, true, 6);
                     b.isEnemyBullet = false;
                     b.color = Color.RED;
+                    b.damage = bulletDamage;
                     bList.add(b);
                     burstCount++;
                     cooldown = 12;
@@ -1235,10 +1652,11 @@ public class Launcher extends Application {
                 if (cooldown <= 0) {
                     double startAngle = angle - 0.3;
                     for (int i = 0; i < 5; i++) {
-                        Bullet b = new Bullet(x, y, startAngle + (i * 0.15), false, TANK_SHOTGUN, true, (int)(6 * SPEED_MULTIPLIER));
+                        Bullet b = new Bullet(x, y, startAngle + (i * 0.15), false, TANK_SHOTGUN, true, 6);
                         b.isEnemyBullet = false;
                         b.color = Color.YELLOW;
                         b.life = 25;
+                        b.damage = bulletDamage;
                         bList.add(b);
                     }
                     cooldown = 60;
@@ -1249,8 +1667,6 @@ public class Launcher extends Application {
                     double targetY = target.getY();
 
                     int wallCount = countWallsBetween(this.x, this.y, targetX, targetY);
-
-                    // 将最快无阻挡攻击速度调整为 0.66秒（40帧)。每多一堵墙增加 0.4 秒 (24帧)
                     int totalFrames = 40 + (wallCount * 24);
                     if (totalFrames > 210) totalFrames = 210;
 
@@ -1259,7 +1675,6 @@ public class Launcher extends Application {
                     double finalRadius = 80 + addedRadius;
 
                     Launcher.this.playerStrikes.add(new PlayerArtilleryStrike(targetX, targetY, totalFrames, finalRadius));
-
                     cooldown = 120;
                 }
             }
@@ -1274,10 +1689,11 @@ public class Launcher extends Application {
         boolean isEnemyBullet = false;
         Color color = Color.RED;
         int radius = 5;
-        double life = 300;
+        int life = 300;
         boolean isActive = true;
         int speed;
         boolean isHarmful;
+        int damage = 1;
 
         public Bullet(double x, double y, double angle, boolean bounce, int type, boolean harmful, int speed) {
             this.x = x;
@@ -1290,7 +1706,7 @@ public class Launcher extends Application {
             this.vy = Math.sin(angle) * speed;
         }
 
-        public void move(ArrayList<Wall> walls, double delta) {
+        public void move(ArrayList<Wall> walls) {
             double actualVx = vx;
             double actualVy = vy;
 
@@ -1299,9 +1715,9 @@ public class Launcher extends Application {
                 actualVy *= 0.25;
             }
 
-            x += actualVx * delta;
-            y += actualVy * delta;
-            life -= delta;
+            x += actualVx;
+            y += actualVy;
+            life--;
             if (life <= 0) isActive = false;
             for (Wall w : walls) {
                 if (w.intersects(x - radius, y - radius, radius * 2, radius * 2)) {
@@ -1346,7 +1762,7 @@ public class Launcher extends Application {
 
     class ExplosionEffect {
         double x, y;
-        double timer = 90;
+        int timer = 90;
         boolean active = true;
 
         public ExplosionEffect(double x, double y) {
@@ -1354,8 +1770,8 @@ public class Launcher extends Application {
             this.y = y;
         }
 
-        public void update(double delta) {
-            timer -= delta;
+        public void update() {
+            timer--;
             if (timer <= 0) active = false;
         }
     }
