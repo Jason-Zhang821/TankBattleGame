@@ -88,7 +88,7 @@ public class Launcher extends Application {
                 stateTimer = random.nextInt(50) + 30;
             }
 
-            double baseMoveSpeed = (aiState == 0) ? 1.0 * delta : 1.6 * delta;
+            double baseMoveSpeed = (aiState == 0) ? 1.0 * SPEED_MULTIPLIER * delta : 1.6 * SPEED_MULTIPLIER * delta;
 
             if (player.type == TANK_ARTILLERY && player.isCharging) {
                 baseMoveSpeed *= 0.25;
@@ -116,7 +116,7 @@ public class Launcher extends Application {
         private void enemyFire(ArrayList<Bullet> bList, PlayerTank p) {
             double enemyAngle = Math.atan2(p.y - y, p.x - x);
             if (type == TANK_NORMAL) {
-                Bullet b = new Bullet(x, y, enemyAngle, true, TANK_NORMAL, true, 6);
+                Bullet b = new Bullet(x, y, enemyAngle, true, TANK_NORMAL, true, (int)(6 * SPEED_MULTIPLIER));
                 b.isEnemyBullet = true;
                 b.color = this.color;
                 bList.add(b);
@@ -124,7 +124,7 @@ public class Launcher extends Application {
             } else if (type == TANK_SHOTGUN) {
                 double sAngle = enemyAngle - 0.3;
                 for (int i = 0; i < 5; i++) {
-                    Bullet b = new Bullet(x, y, sAngle + (i * 0.15), false, TANK_SHOTGUN, true, 6);
+                    Bullet b = new Bullet(x, y, sAngle + (i * 0.15), false, TANK_SHOTGUN, true, (int)(6 * SPEED_MULTIPLIER));
                     b.isEnemyBullet = true;
                     b.color = this.color;
                     b.life = 25;
@@ -206,7 +206,7 @@ public class Launcher extends Application {
         private void fireScatterBullets() {
             for (int i = 0; i < 8; i++) {
                 double angle = i * (Math.PI / 4);
-                Bullet b = new Bullet(x, y, angle, true, TANK_SHOTGUN, true, 3);
+                Bullet b = new Bullet(x, y, angle, true, TANK_SHOTGUN, true, (int)(3 * SPEED_MULTIPLIER));
                 b.isEnemyBullet = true;
                 b.life = 180;
                 Launcher.this.bullets.add(b);
@@ -218,7 +218,10 @@ public class Launcher extends Application {
     private static final int STATE_MENU = 0;
     private static final int STATE_PLAYING = 1;
     private static final int STATE_GAMEOVER = 2;
+    private static final int STATE_HELP = 3;
     private int gameState = STATE_MENU;
+
+    private static final double SPEED_MULTIPLIER = 1.15; // 整体提速 15%
 
     // 坦克类型
     private static final int TANK_NORMAL = 0;
@@ -233,6 +236,7 @@ public class Launcher extends Application {
     private int selectedTankType = TANK_NORMAL;
     private int score = 0;
     private int level = 1;
+    private int playerLives = 3;
     private double showLevelTimer = 0;
 
     // 开局倒计时变量
@@ -296,6 +300,10 @@ public class Launcher extends Application {
 
             if (e.getCode() == KeyCode.DIGIT1 || e.getCode() == KeyCode.NUMPAD1) {
                 triggerOrExplodeAirstrike();
+            }
+
+            if (gameState == STATE_HELP && e.getCode() == KeyCode.ESCAPE) {
+                gameState = STATE_MENU;
             }
         });
 
@@ -364,6 +372,7 @@ public class Launcher extends Application {
         if (resetScoreAndLevel) {
             score = 0;
             level = 1;
+            playerLives = 3;
         }
         showLevelTimer = 90;
         airstrikeCooldownTimer = 0;
@@ -562,10 +571,10 @@ public class Launcher extends Application {
         }
 
         double dx = 0, dy = 0;
-        if (keys[87]) dy -= 3 * delta;
-        if (keys[83]) dy += 3 * delta;
-        if (keys[65]) dx -= 3 * delta;
-        if (keys[68]) dx += 3 * delta;
+        if (keys[87]) dy -= 3 * SPEED_MULTIPLIER * delta;
+        if (keys[83]) dy += 3 * SPEED_MULTIPLIER * delta;
+        if (keys[65]) dx -= 3 * SPEED_MULTIPLIER * delta;
+        if (keys[68]) dx += 3 * SPEED_MULTIPLIER * delta;
         if (dx != 0 || dy != 0) {
             player.move(dx, dy, walls);
         }
@@ -612,9 +621,7 @@ public class Launcher extends Application {
             }
 
             if (b.isEnemyBullet && getDistance(b.x, b.y, player.x, player.y) < 20) {
-                if (player.invincibleTimer <= 0) {
-                    gameState = STATE_GAMEOVER;
-                }
+                damagePlayer();
                 bIter.remove();
                 continue;
             }
@@ -670,15 +677,23 @@ public class Launcher extends Application {
         }
     }
 
+    private void damagePlayer() {
+        if (player.invincibleTimer > 0) return;
+        playerLives--;
+        if (playerLives <= 0) {
+            gameState = STATE_GAMEOVER;
+        } else {
+            player.invincibleTimer = 90; // 短暂无敌，避免连续判定
+        }
+    }
+
     private void triggerExplosionDamage(double ex, double ey) {
         triggerDynamicExplosionDamage(ex, ey, 80);
     }
 
     private void triggerDynamicExplosionDamage(double ex, double ey, double radius) {
         if (getDistance(ex, ey, player.x, player.y) < radius) {
-            if (player.invincibleTimer <= 0) {
-                gameState = STATE_GAMEOVER;
-            }
+            damagePlayer();
         }
 
         Iterator<EnemyTank> eIter = enemies.iterator();
@@ -706,9 +721,7 @@ public class Launcher extends Application {
 
     private void triggerAirstrikeDamage(double ax, double ay, double radius) {
         if (getDistance(ax, ay, player.x, player.y) < radius) {
-            if (player.invincibleTimer <= 0) {
-                gameState = STATE_GAMEOVER;
-            }
+            damagePlayer();
         }
 
         Iterator<EnemyTank> eIter = enemies.iterator();
@@ -736,6 +749,11 @@ public class Launcher extends Application {
 
     private void handleMousePressed(double mx, double my) {
         if (gameState == STATE_MENU) {
+            // Click help button
+            if (mx >= WIDTH - 70 && mx <= WIDTH - 30 && my >= 20 && my <= 60) {
+                gameState = STATE_HELP;
+                return;
+            }
             int[] selectXs = {WIDTH / 2 - 250, WIDTH / 2 - 30, WIDTH / 2 + 190};
             for (int i = 0; i < 3; i++) {
                 if (mx >= selectXs[i] - 40 && mx <= selectXs[i] + 100 && my >= 230 && my <= 380) {
@@ -750,6 +768,16 @@ public class Launcher extends Application {
             if (!isCountingDown) {
                 player.shoot(bullets, mousePoint);
             }
+        } else if (gameState == STATE_HELP) {
+
+            if (mx >= WIDTH / 2.0 - 100 &&
+                    mx <= WIDTH / 2.0 + 100 &&
+                    my >= 620 &&
+                    my <= 670) {
+
+                gameState = STATE_MENU;
+            }
+
         } else if (gameState == STATE_GAMEOVER) {
             if (mx >= WIDTH / 2 - 40 && mx <= WIDTH / 2 + 40 && my >= HEIGHT / 2 + 20 && my <= HEIGHT / 2 + 120) {
                 gameState = STATE_MENU;
@@ -765,6 +793,8 @@ public class Launcher extends Application {
             drawGame(gc);
         } else if (gameState == STATE_GAMEOVER) {
             drawGameOver(gc);
+        }else if (gameState == STATE_HELP) {
+            drawHelp(gc);
         }
     }
 
@@ -807,6 +837,53 @@ public class Launcher extends Application {
         gc.setFill(Color.WHITE);
         gc.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 24));
         gc.fillText("开始游戏", WIDTH / 2.0 - 48, 475);
+        // Help button
+        gc.setFill(Color.DARKBLUE);
+        gc.fillOval(WIDTH - 70, 20, 40, 40);
+
+        gc.setStroke(Color.WHITE);
+        gc.setLineWidth(2);
+        gc.strokeOval(WIDTH - 70, 20, 40, 40);
+
+        gc.setFill(Color.WHITE);
+        gc.setFont(Font.font("Arial", FontWeight.BOLD, 24));
+        gc.fillText("?", WIDTH - 56, 24);
+    }
+
+    private void drawHelp(GraphicsContext gc) {
+        gc.setFill(Color.rgb(25, 25, 25));
+        gc.fillRect(0, 0, WIDTH, HEIGHT);
+
+        gc.setTextBaseline(VPos.TOP);
+
+        gc.setFill(Color.WHITE);
+        gc.setFont(Font.font("Arial", FontWeight.BOLD, 42));
+        gc.fillText("Game Introduction", WIDTH / 2.0 - 190, 60);
+
+        gc.setFont(Font.font("Arial", FontWeight.NORMAL, 22));
+        gc.fillText("Objective:", 180, 150);
+        gc.fillText("Control your tank, defeat all enemy tanks, and advance to the next stage.", 180, 185);
+
+        gc.fillText("Controls:", 180, 250);
+        gc.fillText("W / A / S / D: Move the tank", 180, 285);
+        gc.fillText("Mouse Movement: Aim the cannon", 180, 320);
+        gc.fillText("Left Mouse Button: Fire", 180, 355);
+        gc.fillText("Key 1: Call air support / detonate airstrike", 180, 390);
+
+        gc.fillText("Tank Types:", 180, 455);
+        gc.fillText("Normal Tank: Continuous fire. Bullets can bounce once.", 180, 490);
+        gc.fillText("Shotgun Tank: Fires multiple bullets at once for close-range combat.", 180, 525);
+        gc.fillText("Artillery Tank: Launches delayed long-range strikes with area damage.", 180, 560);
+
+        gc.setFill(Color.DARKGRAY);
+        gc.fillRect(WIDTH / 2.0 - 100, 620, 200, 50);
+        gc.setStroke(Color.WHITE);
+        gc.setLineWidth(1);
+        gc.strokeRect(WIDTH / 2.0 - 100, 620, 200, 50);
+
+        gc.setFill(Color.WHITE);
+        gc.setFont(Font.font("Arial", FontWeight.BOLD, 24));
+        gc.fillText("Back", WIDTH / 2.0 - 28, 630);
     }
 
     private void drawGame(GraphicsContext gc) {
@@ -907,6 +984,15 @@ public class Launcher extends Application {
             }
             gc.restore();
 
+            if (enemy instanceof BossTank) {
+                BossTank bTank = (BossTank) enemy;
+                gc.setFill(Color.RED);
+                gc.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 16));
+                StringBuilder bossHearts = new StringBuilder();
+                for (int i = 0; i < bTank.hp; i++) bossHearts.append("♥");
+                gc.fillText(bossHearts.toString(), enemy.x - 25, enemy.y - 35);
+            }
+
             if (enemy.type == TANK_ARTILLERY && enemy.isCharging) {
                 gc.setStroke(Color.RED);
                 gc.setLineWidth(1);
@@ -959,6 +1045,11 @@ public class Launcher extends Application {
         gc.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 18));
         gc.fillText("我的得分: " + score, 40, HEIGHT - 40);
         gc.fillText("当前关卡: " + level, WIDTH - 160, HEIGHT - 40);
+
+        gc.setFill(Color.RED);
+        StringBuilder hearts = new StringBuilder();
+        for (int i = 0; i < playerLives; i++) hearts.append("♥");
+        gc.fillText(hearts.toString(), 40, HEIGHT - 18);
 
         if (player.invincibleTimer > 0) {
             gc.setFill(Color.GOLD);
@@ -1101,7 +1192,7 @@ public class Launcher extends Application {
 
         private void fireArtilleryBullet() {
             double angleToTarget = Math.atan2(chargeTargetY - y, chargeTargetX - x);
-            Bullet b = new Bullet(x, y, angleToTarget, false, TANK_ARTILLERY, true, 26);
+            Bullet b = new Bullet(x, y, angleToTarget, false, TANK_ARTILLERY, true, (int)(26 * SPEED_MULTIPLIER));
             b.isEnemyBullet = (this instanceof EnemyTank);
             b.color = Color.BLUE;
             Launcher.this.bullets.add(b);
@@ -1129,7 +1220,7 @@ public class Launcher extends Application {
             if (type == TANK_NORMAL) {
                 if (burstCoolDown > 0) return;
                 if (cooldown <= 0) {
-                    Bullet b = new Bullet(x, y, angle, true, TANK_NORMAL, true, 6);
+                    Bullet b = new Bullet(x, y, angle, true, TANK_NORMAL, true, (int)(6 * SPEED_MULTIPLIER));
                     b.isEnemyBullet = false;
                     b.color = Color.RED;
                     bList.add(b);
@@ -1144,7 +1235,7 @@ public class Launcher extends Application {
                 if (cooldown <= 0) {
                     double startAngle = angle - 0.3;
                     for (int i = 0; i < 5; i++) {
-                        Bullet b = new Bullet(x, y, startAngle + (i * 0.15), false, TANK_SHOTGUN, true, 6);
+                        Bullet b = new Bullet(x, y, startAngle + (i * 0.15), false, TANK_SHOTGUN, true, (int)(6 * SPEED_MULTIPLIER));
                         b.isEnemyBullet = false;
                         b.color = Color.YELLOW;
                         b.life = 25;
